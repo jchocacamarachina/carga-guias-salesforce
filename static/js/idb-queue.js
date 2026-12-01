@@ -111,11 +111,12 @@
     });
   }
 
-  async function finalizeJob() {
+  async function finalizeJob(extra = {}) {
     return withStore('readwrite', async (store) => {
       const all = await reqToPromise(store.getAll());
       const job = all.find((j) => j.status === 'draft');
       if (!job || !job.photos.length || !job.orders.length) return null;
+      Object.assign(job, extra); // p. ej. { conductor: 'César' }
       job.status = 'queued';
       job.updated_at = Date.now();
       store.put(job);

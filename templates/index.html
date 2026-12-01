@@ -1,152 +1,238 @@
 {% extends "base.html" %}
 
-{% block title %}Carga de Guías{% endblock %}
-{% block body_class %}bg-slate-100 min-h-screen flex items-center justify-center p-4{% endblock %}
+{% block title %}Guías de Entrega{% endblock %}
+{% block body_class %}entregas{% endblock %}
 
 {% block head %}
   {# Solo esta pantalla es instalable como app: el manifest va acá, no en base.html. #}
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="apple-touch-icon" href="/static/img/icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <style>
+    /* Diseño D (estándar de apps de reparto): tarjetas blancas, un solo azul, Inter.
+       Pensado para usarse en la calle con una mano: textos grandes, botón de subir abajo.
+       Sin conexión la letra cae a la del sistema; la app funciona igual. */
+    :root { --bg: #F3F5F8; --card: #FFFFFF; --card-2: #F3F5F8; --ink: #111827; --soft: #4B5563; --rule: #E2E8F0;
+            --brand: #2563EB; --brand-w: #DBEAFE; --ok: #15803D; --ok-w: #F0FDF4; --warn: #B45309; --warn-w: #FEF3C7;
+            --bad: #DC2626; --bad-w: #FEE2E2; color-scheme: light; }
+    body.entregas { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink);
+      font: 400 16px/1.45 'Inter', system-ui, 'Segoe UI', Roboto, Arial, sans-serif; font-variant-numeric: tabular-nums; }
+    .entregas * { box-sizing: border-box; }
+    .entregas button, .entregas input { font: inherit; color: inherit; }
+    .entregas button { cursor: pointer; }
+    .entregas :focus-visible { outline: 3px solid var(--brand); outline-offset: 2px; }
+    .entregas .hidden, .entregas [hidden] { display: none !important; }
+    .i { width: 22px; height: 22px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+    .app { max-width: 480px; margin: 0 auto; min-height: 100vh; display: flex; flex-direction: column; }
+    .hdr { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 12px 16px; padding-top: max(12px, env(safe-area-inset-top)); background: #fff; border-bottom: 1px solid var(--rule); }
+    .hdr .me { display: grid; line-height: 1.2; min-width: 0; }
+    .hdr .me b { font-size: 18px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hdr .me small { font-size: 13px; color: var(--soft); }
+    .hdr .tally { text-align: right; line-height: 1.05; }
+    .hdr .tally b { display: block; font-size: 30px; font-weight: 800; color: var(--brand); }
+    .hdr .tally small { font-size: 12px; color: var(--soft); white-space: nowrap; }
+    .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #4ADE80; margin-right: 5px; vertical-align: 1px; }
+    .dot.busy { background: #F59E0B; }
+    .linkbtn { border: 0; background: none; padding: 0; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; color: inherit; }
+
+    .body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; padding: 14px 12px 20px; }
+    .card { background: var(--card); border-radius: 16px; padding: 16px; display: grid; gap: 12px; min-width: 0;
+      box-shadow: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.08); }
+    .card.off { opacity: .5; pointer-events: none; }
+    .step { display: flex; align-items: center; gap: 10px; }
+    .step .n { width: 28px; height: 28px; border-radius: 50%; background: var(--brand-w); color: var(--brand); display: grid; place-items: center; font-weight: 700; font-size: 14px; flex: none; }
+    .step h2 { font-size: 17px; font-weight: 700; margin: 0; }
+    .step .aside { margin-left: auto; font-size: 13px; color: var(--soft); }
+
+    .row2 { display: flex; gap: 8px; min-width: 0; }
+    .opin { flex: 1; display: flex; align-items: center; background: #fff; border: 1.5px solid #CBD5E1; border-radius: 14px; min-width: 0; }
+    .opin:focus-within { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-w); }
+    .opin span { font-size: 22px; font-weight: 700; padding: 0 2px 0 14px; color: var(--soft); }
+    .opin input { flex: 1; width: 100%; min-width: 0; border: 0; background: transparent; font-size: 28px; font-weight: 700; padding: 10px 8px; outline: none; }
+    .opin.sm span { font-size: 18px; } .opin.sm input { font-size: 22px; padding: 8px 6px; }
+
+    .btn { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 56px; border-radius: 14px; border: 0; font-weight: 700; font-size: 17px; padding: 0 16px; width: 100%; }
+    .btn.primary { background: var(--brand); color: #fff; }
+    .btn.line { background: #fff; border: 1.5px solid #CBD5E1; }
+    .btn.sq { width: 64px; flex: none; padding: 0; }
+    .btn.small { min-height: 48px; font-size: 15px; }
+    .btn:disabled { opacity: .4; cursor: not-allowed; }
+    .btn:active:not(:disabled) { transform: scale(.985); }
+
+    .msg { margin: 0; font-size: 14.5px; }
+    .msg.soft { color: var(--soft); }
+    .msg.status { font-weight: 600; padding: 10px 12px; border-radius: 12px; background: var(--card-2); }
+    .msg.status.bad { background: var(--bad-w); color: var(--bad); }
+    .msg.status.warn { background: var(--warn-w); color: var(--warn); }
+    .msg.err { background: var(--bad-w); color: var(--bad); font-weight: 600; padding: 8px 12px; border-radius: 10px; }
+
+    .client { background: var(--ok-w); border-radius: 12px; padding: 12px 14px; display: grid; gap: 10px; }
+    .client .nm { font-size: 19px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+    .ops { display: flex; flex-wrap: wrap; gap: 6px; }
+    .op { display: inline-flex; align-items: center; gap: 6px; font: 600 14px ui-monospace, Consolas, monospace; background: #fff; padding: 7px 8px 7px 12px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--rule); }
+    .op button { border: 0; background: none; padding: 2px; display: grid; place-items: center; color: var(--soft); }
+    .op button .i { width: 16px; height: 16px; }
+    .warnline { font-size: 13px; font-weight: 600; color: var(--warn); }
+    .add { justify-self: start; border: 0; background: none; padding: 4px 0; font-weight: 700; font-size: 15px; text-decoration: underline; text-underline-offset: 4px; color: var(--brand); }
+
+    .shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .shot { position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: var(--card-2); }
+    .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .shot button { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border-radius: 50%; border: 0; background: rgba(17,24,39,.72); color: #fff; display: grid; place-items: center; }
+    .shot button .i { width: 16px; height: 16px; }
+    .photorow { display: flex; gap: 8px; } .photorow .primary { flex: 1; }
+
+    .qrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--rule); }
+    .qrow:first-child { border-top: 0; padding-top: 0; }
+    .qrow .who { min-width: 0; }
+    .qrow .who b { display: block; font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .qrow .who small { color: var(--soft); font-size: 12.5px; }
+    .qrow .right { display: flex; align-items: center; gap: 10px; flex: none; }
+    .qs { font-weight: 700; font-size: 13px; white-space: nowrap; }
+    .qs.queued { color: var(--warn); } .qs.uploading { color: var(--brand); } .qs.done { color: var(--ok); } .qs.error { color: var(--bad); }
+    .qrow .act { border: 0; background: none; padding: 4px; font-weight: 700; font-size: 13px; color: var(--brand); text-decoration: underline; }
+    .qrow .x { border: 0; background: none; padding: 4px 6px; color: var(--soft); font-size: 16px; }
+
+    .dock { position: sticky; bottom: 0; z-index: 3; padding: 10px 12px; padding-bottom: max(12px, env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--rule); }
+
+    /* Inicio de sesión */
+    .login { padding: 28px 16px; padding-top: max(28px, env(safe-area-inset-top)); display: grid; gap: 14px; align-content: start; }
+    .login h1 { font-size: 30px; font-weight: 800; line-height: 1.1; margin: 0; letter-spacing: -.02em; }
+    .people { display: grid; gap: 10px; }
+    .person { display: grid; grid-template-columns: 52px 1fr; gap: 2px 12px; align-items: center; text-align: left; padding: 14px; background: #fff; border: 1.5px solid var(--rule); border-radius: 16px; }
+    .person .av { grid-row: span 2; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: var(--brand); color: #fff; font-weight: 800; font-size: 20px; }
+    .person b { font-size: 18px; } .person small { color: var(--soft); font-size: 14px; }
+    .pinrow { display: flex; justify-content: center; gap: 14px; margin: 6px 0; }
+    .pinrow i { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--ink); }
+    .pinrow i.on { background: var(--ink); }
+    .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .pad button { min-height: 60px; border: 0; border-radius: 14px; background: #fff; font-size: 24px; font-weight: 700; box-shadow: inset 0 0 0 1.5px var(--rule); display: grid; place-items: center; }
+    .pad button:disabled { opacity: .35; }
+
+    /* Confirmación */
+    .done { position: fixed; inset: 0; z-index: 10; background: var(--ok); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 28px; text-align: center; }
+    .done .ring { width: 100px; height: 100px; border-radius: 50%; border: 6px solid #fff; display: grid; place-items: center; }
+    .done .ring .i { width: 54px; height: 54px; stroke-width: 3; }
+    .done h2 { font-size: 40px; font-weight: 800; margin: 0; }
+    .done p { margin: 0; font-size: 16.5px; max-width: 30ch; }
+    .done .btn { background: #fff; color: var(--ink); max-width: 300px; margin-top: 6px; }
+
+    .toast { position: fixed; left: 50%; top: max(14px, env(safe-area-inset-top)); transform: translateX(-50%); z-index: 20; background: var(--ink); color: #fff; font-size: 14px; font-weight: 600; padding: 10px 16px; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.2); max-width: 92vw; }
+    @media (prefers-reduced-motion: no-preference) { .done .ring { animation: pop .35s cubic-bezier(.34,1.56,.64,1); } @keyframes pop { from { transform: scale(.6); } } }
+  </style>
 {% endblock %}
 
 {% block content %}
+<div class="app" id="app" data-pin="{{ 'si' if pin_requerido else 'no' }}">
+  <div id="toast" class="toast hidden" role="status"></div>
 
-  <!-- Toast -->
-  <div id="toast" class="hidden fixed top-4 left-1/2 -translate-x-1/2 bg-gray-900 text-white text-sm font-bold px-5 py-3 rounded-xl shadow-lg z-50 transition-opacity"></div>
-
-  <div class="bg-white p-8 rounded-2xl shadow-2xl w-full max-w-xl border-t-8 border-blue-600">
-    <h1 class="text-xl font-black text-center text-gray-800 mb-6 uppercase tracking-wider">
-      Guías de Entrega
-    </h1>
-
-    <div class="space-y-6">
-      <!-- Paso 1 -->
-      <div>
-        <label class="block text-xs font-bold text-gray-500 uppercase mb-1">Paso 1: Buscar Orden</label>
-
-        <div class="flex gap-2">
-          <div class="flex flex-1 shadow-sm">
-            <span class="inline-flex items-center px-3 bg-gray-100 border border-r-0 border-gray-300 rounded-l-lg text-gray-500 font-bold">OP-</span>
-            <input
-              type="text"
-              id="order_number_input"
-              placeholder="13563"
-              inputmode="numeric"
-              class="flex-1 border-gray-300 border p-3 rounded-r-lg focus:ring-2 focus:ring-blue-500 outline-none"
-            />
-          </div>
-          <button type="button" onclick="buscarOrdenPrimera()"
-            class="bg-blue-600 text-white px-4 rounded-lg font-bold hover:bg-blue-700 transition-colors">
-            Buscar
-          </button>
-        </div>
-
-        <p id="op_name_display" class="mt-3 text-sm font-bold text-gray-700 bg-gray-50 p-2 rounded hidden border border-dashed border-gray-300"></p>
-
-        <!-- Lista de órdenes seleccionadas -->
-        <div class="mt-4">
-          <div class="flex items-center justify-between">
-            <p class="text-xs font-bold text-gray-500 uppercase">Órdenes seleccionadas</p>
-            <button id="add_order_btn" type="button"
-              class="text-xs font-black text-blue-600 hover:underline disabled:opacity-40 disabled:cursor-not-allowed"
-              disabled>
-              + Agregar otra OP
-            </button>
-          </div>
-
-          <div id="orders_list" class="mt-2 space-y-2"></div>
-
-          <!-- Input inline para agregar otra OP -->
-          <div id="add_order_row" class="hidden mt-3">
-            <div class="flex gap-2">
-              <div class="flex flex-1 shadow-sm">
-                <span class="inline-flex items-center px-3 bg-gray-100 border border-r-0 border-gray-300 rounded-l-lg text-gray-500 text-sm font-bold">OP-</span>
-                <input
-                  type="text"
-                  id="add_order_input"
-                  placeholder="13639"
-                  inputmode="numeric"
-                  class="flex-1 border-gray-300 border p-2 rounded-r-lg focus:ring-2 focus:ring-blue-500 outline-none text-sm"
-                />
-              </div>
-              <button type="button" id="confirm_add_btn"
-                class="bg-blue-600 text-white px-3 rounded-lg font-bold hover:bg-blue-700 text-sm">
-                Agregar
-              </button>
-              <button type="button" id="cancel_add_btn"
-                class="bg-gray-100 text-gray-600 px-3 rounded-lg font-bold hover:bg-gray-200 text-sm">
-                ✕
-              </button>
-            </div>
-            <p id="add_order_error" class="mt-1 text-xs text-red-600 hidden"></p>
-          </div>
-
-          <p id="client_hint" class="mt-2 text-xs text-gray-500 hidden">
-            Todas las OP deben ser del mismo cliente.
-          </p>
-        </div>
-      </div>
-
-      <hr class="border-gray-100" />
-
-      <!-- Paso 2 + 3 -->
-      <div id="upload_form" class="space-y-6 opacity-30 pointer-events-none transition-opacity duration-500">
-        <!-- Captura por cámara -->
-        <div>
-          <label class="block text-xs font-bold text-gray-500 uppercase mb-2">Paso 2: Tomar Fotos</label>
-
-          <div class="flex gap-3">
-            <button id="take_photo_btn" type="button"
-              class="flex-1 bg-blue-600 text-white py-3 rounded-xl font-black shadow-lg hover:bg-blue-700 transition-all disabled:opacity-40 disabled:cursor-not-allowed">
-              TOMAR FOTO
-            </button>
-
-            <button id="clear_photos_btn" type="button"
-              class="bg-gray-100 text-gray-700 py-3 px-4 rounded-xl font-black hover:bg-gray-200 transition-all disabled:opacity-40 disabled:cursor-not-allowed">
-              LIMPIAR
-            </button>
-          </div>
-
-          <p class="text-xs text-gray-500 mt-2">
-            Cada foto se guarda de inmediato en este teléfono, aunque se cierre la app antes de subir.
-          </p>
-        </div>
-
-        <!-- Preview -->
-        <div>
-          <label class="block text-xs font-bold text-gray-500 uppercase mb-2">Previsualización</label>
-          <div id="preview_grid" class="grid grid-cols-3 gap-3 hidden"></div>
-          <p id="empty_preview" class="text-sm text-gray-500 bg-gray-50 border border-dashed rounded-lg p-3">
-            Aún no seleccionas fotos.
-          </p>
-        </div>
-
-        <button id="submit_btn" type="button" disabled
-          class="w-full bg-green-600 text-white py-4 rounded-xl font-black text-lg shadow-lg hover:bg-green-700 transition-all disabled:opacity-40 disabled:cursor-not-allowed">
-          SUBIR FOTOS
-        </button>
-      </div>
-
-      <hr class="border-gray-100" />
-
-      <!-- Cola de subidas -->
-      <div>
-        <p class="text-xs font-bold text-gray-500 uppercase mb-2">Cola de subidas</p>
-        <div id="queue_list" class="space-y-2"></div>
-        <p id="queue_empty" class="text-sm text-gray-500 bg-gray-50 border border-dashed rounded-lg p-3">
-          Aún no hay subidas en cola.
-        </p>
+  <!-- Inicio de sesión -->
+  <section id="login_view" class="login">
+    <div id="login_who">
+      <h1>Inicia sesión</h1>
+      <p class="msg soft" style="margin-top:8px">Transporte propio. Entras una vez y el teléfono te recuerda.</p>
+      <div class="people" style="margin-top:14px">
+        {% for n in conductores %}
+        <button type="button" class="person" data-nombre="{{ n }}"><span class="av">{{ n[:1] }}</span><b>{{ n }}</b><small>Transporte propio</small></button>
+        {% endfor %}
       </div>
     </div>
+    <div id="login_pin" class="hidden" style="display:grid;gap:14px">
+      <button type="button" class="add" id="pin_back" style="color:var(--ink)">← Cambiar</button>
+      <h1 id="pin_title">Hola</h1>
+      <p class="msg soft">Escribe tu PIN de 4 números.</p>
+      <div class="pinrow" id="pin_dots"><i></i><i></i><i></i><i></i></div>
+      <p id="pin_error" class="msg err hidden"></p>
+      <div class="pad" id="pin_pad">
+        <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button>
+        <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button>
+        <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button>
+        <button type="button" data-k="back" aria-label="Borrar"><svg class="i" viewBox="0 0 24 24"><path d="M20 6H9l-5 6 5 6h11zM12 9l6 6M18 9l-6 6"/></svg></button>
+        <button type="button" data-k="0">0</button>
+        <button type="button" data-k="ok" aria-label="Entrar" disabled><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Sesión iniciada -->
+  <header class="hdr hidden" id="hdr">
+    <div class="me"><b id="me_name"></b><small>Transporte propio · <button type="button" class="linkbtn" id="logout_btn">cerrar sesión</button></small></div>
+    <div class="tally"><b id="today_count">0</b><small><span class="dot" id="sync_dot"></span><span id="sync_text">hoy · todo subido</span></small></div>
+  </header>
+
+  <main class="body hidden" id="work">
+    <section class="card">
+      <div class="step"><span class="n">1</span><h2>Orden</h2></div>
+      <div class="row2" id="search_row">
+        <label class="opin"><span>OP-</span>
+          <input type="text" id="order_number_input" placeholder="13563" inputmode="numeric" autocomplete="off" aria-label="Número de la orden" />
+        </label>
+        <button type="button" class="btn primary sq" id="search_btn" aria-label="Buscar orden">
+          <svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg>
+        </button>
+      </div>
+      <p id="op_name_display" class="msg status hidden"></p>
+      <div id="orders_list"></div>
+      <div id="add_order_row" class="hidden" style="display:grid;gap:8px">
+        <div class="row2">
+          <label class="opin sm"><span>OP-</span>
+            <input type="text" id="add_order_input" placeholder="13639" inputmode="numeric" autocomplete="off" aria-label="Otra orden del mismo cliente" />
+          </label>
+          <button type="button" id="confirm_add_btn" class="btn primary small" style="width:auto">Agregar</button>
+          <button type="button" id="cancel_add_btn" class="btn line small sq" aria-label="Cancelar">✕</button>
+        </div>
+        <p id="add_order_error" class="msg err hidden"></p>
+      </div>
+      <button id="add_order_btn" type="button" class="add hidden">+ Otra OP del mismo cliente</button>
+      <p id="client_hint" class="hidden"></p>
+    </section>
+
+    <section class="card off" id="upload_form">
+      <div class="step"><span class="n">2</span><h2>Fotos</h2><span class="aside" id="photo_count_label"></span></div>
+      <div id="preview_grid" class="shots hidden"></div>
+      <div class="photorow">
+        <button id="take_photo_btn" type="button" class="btn primary" disabled>
+          <svg class="i" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span id="take_photo_label">Tomar foto</span>
+        </button>
+        <button id="clear_photos_btn" type="button" class="btn line hidden" style="width:auto" disabled>Borrar todas</button>
+      </div>
+      <p id="empty_preview" class="msg soft">Cada foto queda guardada en el teléfono al instante, aunque no haya señal.</p>
+    </section>
+
+    <section class="card" id="queue_card">
+      <div class="step"><span class="n">3</span><h2>Envíos</h2></div>
+      <div id="queue_list"></div>
+      <p id="queue_empty" class="msg soft">Todavía no hay envíos en este teléfono.</p>
+    </section>
+  </main>
+
+  <div class="dock hidden" id="dock">
+    <button id="submit_btn" type="button" class="btn primary" disabled>
+      <svg class="i" viewBox="0 0 24 24"><path d="M12 16V5M7 10l5-5 5 5M5 19h14"/></svg><span id="submit_label">Subir fotos</span>
+    </button>
   </div>
 
+  <div class="done hidden" id="done_view" role="status">
+    <div class="ring"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+    <h2>Entregado</h2>
+    <p id="done_text"></p>
+    <p id="done_count" style="font-weight:700"></p>
+    <button type="button" class="btn" id="done_btn">Siguiente entrega</button>
+  </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
   <script src="/static/js/idb-queue.js"></script>
   <script src="/static/js/compress.js"></script>
   <script>
+    const appEl          = document.getElementById('app');
     const input          = document.getElementById('order_number_input');
+    const searchBtn      = document.getElementById('search_btn');
+    const searchRow      = document.getElementById('search_row');
     const display        = document.getElementById('op_name_display');
     const form           = document.getElementById('upload_form');
     const addOrderBtn    = document.getElementById('add_order_btn');
@@ -158,17 +244,110 @@
     const ordersList     = document.getElementById('orders_list');
     const clientHint     = document.getElementById('client_hint');
     const takePhotoBtn   = document.getElementById('take_photo_btn');
+    const takePhotoLabel = document.getElementById('take_photo_label');
     const clearPhotosBtn = document.getElementById('clear_photos_btn');
+    const photoCountLbl  = document.getElementById('photo_count_label');
     const previewGrid    = document.getElementById('preview_grid');
     const emptyPreview   = document.getElementById('empty_preview');
     const submitBtn      = document.getElementById('submit_btn');
+    const submitLabel    = document.getElementById('submit_label');
     const toast          = document.getElementById('toast');
-    const queueList       = document.getElementById('queue_list');
-    const queueEmpty      = document.getElementById('queue_empty');
+    const queueList      = document.getElementById('queue_list');
+    const queueEmpty     = document.getElementById('queue_empty');
 
     let selectedOrders = []; // [{raw, op, name, client_name, has_delivery_url}]
     let clientNameRef  = null;
     let draftPhotoCount = 0;
+
+    const ICON_X = '<svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+
+    // ====== Sesión del conductor ======
+    // Solo identifica quién registra la entrega. Se guarda en el teléfono para no pedirla
+    // en cada entrega y para que funcione sin señal después de la primera vez.
+    const SESSION_KEY = 'entregas_conductor';
+    const PIN_REQUERIDO = appEl.dataset.pin === 'si';
+    const NOMBRES = Array.from(document.querySelectorAll('[data-nombre]')).map(b => b.dataset.nombre);
+    let conductor = null;
+    let pinNombre = null;
+    let pinValue = '';
+
+    function leerSesion() {
+      try {
+        const s = JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
+        return s && NOMBRES.includes(s.nombre) ? s.nombre : null;
+      } catch (e) { return null; }
+    }
+    function guardarSesion(nombre) {
+      try { localStorage.setItem(SESSION_KEY, JSON.stringify({ nombre, desde: Date.now() })); } catch (e) {}
+    }
+    function mostrarApp() {
+      document.getElementById('login_view').classList.add('hidden');
+      ['hdr', 'work', 'dock'].forEach(id => document.getElementById(id).classList.remove('hidden'));
+      document.getElementById('me_name').textContent = conductor;
+      refreshQueuePanel();
+    }
+    function mostrarLogin() {
+      ['hdr', 'work', 'dock'].forEach(id => document.getElementById(id).classList.add('hidden'));
+      document.getElementById('login_view').classList.remove('hidden');
+      document.getElementById('login_who').classList.remove('hidden');
+      document.getElementById('login_pin').classList.add('hidden');
+    }
+    function pintarPin() {
+      document.querySelectorAll('#pin_dots i').forEach((d, i) => d.classList.toggle('on', i < pinValue.length));
+      document.querySelector('#pin_pad [data-k="ok"]').disabled = pinValue.length !== 4;
+    }
+    async function entrar(nombre, pin) {
+      const err = document.getElementById('pin_error');
+      err.classList.add('hidden');
+      try {
+        const res = await fetch('/api/login', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nombre, pin: pin || '' }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          err.textContent = data.error === 'PIN incorrecto' ? 'PIN incorrecto. Inténtalo de nuevo.' : (data.error || 'No se pudo iniciar sesión.');
+          err.classList.remove('hidden');
+          pinValue = ''; pintarPin();
+          return;
+        }
+      } catch (e) {
+        if (PIN_REQUERIDO) {
+          err.textContent = 'Necesitas señal para iniciar sesión. Después funciona sin señal.';
+          err.classList.remove('hidden');
+          return;
+        }
+        // Sin PIN configurado no hay nada que validar: se entra igual sin señal.
+      }
+      conductor = nombre;
+      guardarSesion(nombre);
+      mostrarApp();
+    }
+
+    document.querySelectorAll('[data-nombre]').forEach(btn => btn.addEventListener('click', () => {
+      const nombre = btn.dataset.nombre;
+      if (!PIN_REQUERIDO) { entrar(nombre, ''); return; }
+      pinNombre = nombre; pinValue = '';
+      document.getElementById('pin_title').textContent = 'Hola, ' + nombre;
+      document.getElementById('pin_error').classList.add('hidden');
+      document.getElementById('login_who').classList.add('hidden');
+      document.getElementById('login_pin').classList.remove('hidden');
+      pintarPin();
+    }));
+    document.getElementById('pin_back').addEventListener('click', mostrarLogin);
+    document.getElementById('pin_pad').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-k]'); if (!b || b.disabled) return;
+      const k = b.dataset.k;
+      if (k === 'back') pinValue = pinValue.slice(0, -1);
+      else if (k === 'ok') { entrar(pinNombre, pinValue); return; }
+      else if (pinValue.length < 4) pinValue += k;
+      pintarPin();
+    });
+    document.getElementById('logout_btn').addEventListener('click', () => {
+      try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+      conductor = null;
+      mostrarLogin();
+    });
 
     // ====== Utilidades ======
     function soloDigitos(val) {
@@ -182,13 +361,19 @@
       showToast._t = setTimeout(() => toast.classList.add('hidden'), ms);
     }
 
+    function setStatus(text, kind) {
+      display.className = 'msg status' + (kind ? ' ' + kind : '');
+      display.textContent = text;
+      display.classList.toggle('hidden', !text);
+    }
+
     function bloquearForm() {
-      form.classList.add('opacity-30', 'pointer-events-none');
+      form.classList.add('off');
       submitBtn.disabled = true;
     }
 
     function habilitarForm() {
-      form.classList.remove('opacity-30', 'pointer-events-none');
+      form.classList.remove('off');
       updateSubmitState();
     }
 
@@ -196,8 +381,7 @@
       selectedOrders = [];
       clientNameRef  = null;
       input.value    = "";
-      display.classList.add("hidden");
-      display.innerText = "";
+      setStatus('');
       addOrderRow.classList.add("hidden");
       addOrderInput.value = "";
       addOrderError.classList.add("hidden");
@@ -212,47 +396,40 @@
       ordersList.innerHTML = "";
 
       if (!selectedOrders.length) {
-        ordersList.innerHTML = `<div class="text-sm text-gray-500 bg-gray-50 border border-dashed rounded-lg p-3">
-          Aún no has seleccionado una orden.
-        </div>`;
-        addOrderBtn.disabled = true;
-        clientHint.classList.add("hidden");
+        searchRow.classList.remove('hidden');
+        addOrderBtn.classList.add('hidden');
+        addOrderRow.classList.add('hidden');
         return;
       }
 
-      addOrderBtn.disabled = false;
-      clientHint.classList.remove("hidden");
+      // Con una orden elegida, el buscador se esconde: el cliente queda confirmado en
+      // grande y se cambia quitando sus OP.
+      searchRow.classList.add('hidden');
+      addOrderBtn.classList.toggle('hidden', !addOrderRow.classList.contains('hidden'));
 
+      const box = document.createElement('div');
+      box.className = 'client';
+      const nm = document.createElement('div');
+      nm.className = 'nm';
+      nm.textContent = selectedOrders[0].client_name || selectedOrders[0].name || selectedOrders[0].op;
+      box.appendChild(nm);
+
+      const ops = document.createElement('div');
+      ops.className = 'ops';
       selectedOrders.forEach((o, idx) => {
-        const card = document.createElement("div");
-        card.className = "bg-gray-50 border rounded-lg p-3";
-
-        const row = document.createElement("div");
-        row.className = "flex items-center justify-between";
-
-        const left = document.createElement("div");
-        left.className = "min-w-0";
-        left.innerHTML = `
-          <div class="text-sm font-black text-gray-800 truncate">${esc(o.op)}</div>
-          <div class="text-xs text-gray-500 font-bold truncate">${esc(o.name)}</div>
-        `;
-
-        if (o.has_delivery_url) {
-          const warn = document.createElement("div");
-          warn.className = "text-xs text-amber-600 font-bold mt-1";
-          warn.textContent = "⚠️ Ya tiene guía de entrega (se sobreescribirá)";
-          left.appendChild(warn);
-        }
-
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "ml-3 shrink-0 text-xs font-black text-red-600 hover:underline";
-        btn.textContent = "Quitar";
+        const chip = document.createElement('span');
+        chip.className = 'op';
+        chip.textContent = o.op;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.setAttribute('aria-label', 'Quitar ' + o.op);
+        btn.innerHTML = ICON_X;
         btn.onclick = async () => {
           selectedOrders.splice(idx, 1);
           if (!selectedOrders.length) {
             clientNameRef = null;
             addOrderRow.classList.add("hidden");
+            setStatus('');
             await UploadQueue.clearDraft();
             await renderPreviewFromDraft();
             bloquearForm();
@@ -263,13 +440,21 @@
           }
           renderOrders();
           updateSubmitState();
+          if (!selectedOrders.length) input.focus();
         };
-
-        row.appendChild(left);
-        row.appendChild(btn);
-        card.appendChild(row);
-        ordersList.appendChild(card);
+        chip.appendChild(btn);
+        ops.appendChild(chip);
       });
+      box.appendChild(ops);
+
+      selectedOrders.filter(o => o.has_delivery_url).forEach(o => {
+        const warn = document.createElement('div');
+        warn.className = 'warnline';
+        warn.textContent = '⚠ ' + o.op + ' ya tiene guía de entrega: se reemplazará.';
+        box.appendChild(warn);
+      });
+
+      ordersList.appendChild(box);
     }
 
     async function fetchOrderInfo(rawNumber) {
@@ -285,11 +470,10 @@
 
     async function buscarOrdenPrimera() {
       const num = soloDigitos(input.value);
-      if (!num) return;
+      if (!num) { setStatus('Escribe el número de la orden.', 'bad'); return; }
 
-      display.classList.remove('hidden');
-      display.innerText = "🔍 Buscando...";
-      display.style.color = "#4b5563";
+      setStatus('Buscando…');
+      searchBtn.disabled = true;
 
       // Buscar una "primera" OP siempre arranca una entrega nueva: descarta cualquier
       // borrador (fotos) que hubiera quedado de una entrega anterior sin subir.
@@ -301,8 +485,10 @@
         const data = await fetchOrderInfo(num);
 
         if (!data.success) {
-          display.innerText = "❌ Orden no encontrada";
-          display.style.color = "#dc2626";
+          // "sistema_caido" y "no_encontrada" se ven igual para el repartidor si no se
+          // distinguen, y ahí empieza a reintentar creyendo que tecleó mal el número.
+          const caido = data.motivo === "sistema_caido";
+          setStatus(caido ? "Sin conexión con el sistema. Espera unos minutos." : "No existe la orden OP-" + num + ". Revisa el número.", caido ? 'warn' : 'bad');
           selectedOrders = [];
           clientNameRef = null;
           renderOrders();
@@ -318,21 +504,20 @@
         }];
         clientNameRef = data.client_name;
 
-        display.innerText = "✅ Orden: " + (data.name || data.op);
-        display.style.color = "#059669";
-
+        setStatus('');
         renderOrders();
         habilitarForm();
       } catch {
-        display.innerText = "⚠️ Error consultando la orden";
-        display.style.color = "#dc2626";
+        setStatus("No se pudo consultar la orden. Revisa la señal e inténtalo de nuevo.", 'bad');
         selectedOrders = [];
         clientNameRef = null;
         renderOrders();
+      } finally {
+        searchBtn.disabled = false;
       }
     }
 
-    // Enter en el input principal lanza la búsqueda
+    searchBtn.addEventListener("click", buscarOrdenPrimera);
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") buscarOrdenPrimera();
     });
@@ -340,6 +525,7 @@
     // ====== Agregar otra OP (inline) ======
     addOrderBtn.addEventListener("click", () => {
       addOrderRow.classList.remove("hidden");
+      addOrderBtn.classList.add("hidden");
       addOrderError.classList.add("hidden");
       addOrderInput.value = "";
       addOrderInput.focus();
@@ -348,6 +534,7 @@
     cancelAddBtn.addEventListener("click", () => {
       addOrderRow.classList.add("hidden");
       addOrderError.classList.add("hidden");
+      addOrderBtn.classList.remove("hidden");
     });
 
     async function agregarOtroOp() {
@@ -363,13 +550,15 @@
       }
 
       confirmAddBtn.disabled = true;
-      confirmAddBtn.textContent = "...";
+      confirmAddBtn.textContent = "…";
 
       try {
         const data = await fetchOrderInfo(num);
 
         if (!data.success) {
-          addOrderError.textContent = "Orden no encontrada.";
+          addOrderError.textContent = data.motivo === "sistema_caido"
+            ? "Sin conexión con el sistema. Espera unos minutos."
+            : "No existe la orden OP-" + num + ".";
           addOrderError.classList.remove("hidden");
           return;
         }
@@ -381,7 +570,7 @@
         }
 
         if (clientNameRef && data.client_name !== clientNameRef) {
-          addOrderError.textContent = "Esa OP es de otro cliente. No se puede agregar.";
+          addOrderError.textContent = "Esa OP es de " + data.client_name + ", no de " + clientNameRef + ". No se puede agregar.";
           addOrderError.classList.remove("hidden");
           return;
         }
@@ -402,7 +591,7 @@
         updateSubmitState();
         await UploadQueue.updateDraftOrders(selectedOrders);
       } catch {
-        addOrderError.textContent = "Error consultando la orden.";
+        addOrderError.textContent = "No se pudo consultar la orden.";
         addOrderError.classList.remove("hidden");
       } finally {
         confirmAddBtn.disabled = false;
@@ -414,10 +603,7 @@
 
     addOrderInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") agregarOtroOp();
-      if (e.key === "Escape") {
-        addOrderRow.classList.add("hidden");
-        addOrderError.classList.add("hidden");
-      }
+      if (e.key === "Escape") cancelAddBtn.click();
     });
 
     // ====== Fotos (guardadas de inmediato en IndexedDB) ======
@@ -426,7 +612,14 @@
       const okFiles  = draftPhotoCount > 0;
       submitBtn.disabled      = !(okOrders && okFiles);
       clearPhotosBtn.disabled = !(okOrders && okFiles);
+      clearPhotosBtn.classList.toggle('hidden', draftPhotoCount < 2);
       takePhotoBtn.disabled   = !okOrders;
+      takePhotoLabel.textContent = draftPhotoCount ? 'Otra foto' : 'Tomar foto';
+      photoCountLbl.textContent  = draftPhotoCount ? draftPhotoCount + (draftPhotoCount === 1 ? ' foto' : ' fotos') : '';
+      submitLabel.textContent    = draftPhotoCount ? 'Subir ' + draftPhotoCount + (draftPhotoCount === 1 ? ' foto' : ' fotos') : 'Subir fotos';
+      emptyPreview.textContent   = okOrders
+        ? 'Cada foto queda guardada en el teléfono al instante, aunque no haya señal.'
+        : 'Primero busca la orden.';
     }
 
     // URLs de blob del preview. Hay que revocarlas a mano: cada render creaba
@@ -446,36 +639,22 @@
 
       revokePreviewUrls();
       previewGrid.innerHTML = "";
+      previewGrid.classList.toggle("hidden", !photos.length);
 
-      if (!photos.length) {
-        emptyPreview.classList.remove("hidden");
-        previewGrid.classList.add("hidden");
-        updateSubmitState();
-        return;
-      }
-
-      emptyPreview.classList.add("hidden");
-      previewGrid.classList.remove("hidden");
-
-      photos.forEach((photo) => {
+      photos.forEach((photo, i) => {
         const card = document.createElement("div");
-        card.className = "relative rounded-xl overflow-hidden border bg-white shadow-sm";
+        card.className = "shot";
 
         const img = document.createElement("img");
-        img.className = "w-full h-28 object-cover";
         const url = URL.createObjectURL(photo.blob);
         previewUrls.push(url);
         img.src = url;
-
-        const footer = document.createElement("div");
-        footer.className = "p-2 text-xs text-gray-600 font-bold truncate";
-        footer.title = photo.name;
-        footer.textContent = photo.name;
+        img.alt = "Foto " + (i + 1);
 
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "absolute top-2 right-2 bg-black/70 text-white w-7 h-7 rounded-full font-black hover:bg-black";
-        btn.textContent = "×";
+        btn.setAttribute("aria-label", "Quitar foto " + (i + 1));
+        btn.innerHTML = ICON_X;
         btn.onclick = async () => {
           await UploadQueue.removePhotoFromDraft(photo.id);
           renderPreviewFromDraft();
@@ -483,7 +662,6 @@
 
         card.appendChild(img);
         card.appendChild(btn);
-        card.appendChild(footer);
         previewGrid.appendChild(card);
       });
 
@@ -560,44 +738,56 @@
       if (submitBtn.disabled) return;
       submitBtn.disabled = true;
 
-      const job = await UploadQueue.finalizeJob();
+      const cliente = clientNameRef || (selectedOrders[0] && selectedOrders[0].op) || '';
+      const nFotos = draftPhotoCount;
+      const job = await UploadQueue.finalizeJob({ conductor: conductor || '' });
       if (!job) {
         submitBtn.disabled = false;
         return;
       }
 
-      showToast("📥 En cola — se sube solo cuando haya señal.");
       await nudgeServiceWorker();
       await resetAll();
-      await refreshQueuePanel();
+      const hoy = await refreshQueuePanel();
+      document.getElementById('done_text').textContent = cliente + ' · ' + nFotos + (nFotos === 1 ? ' foto' : ' fotos') +
+        '. Registrado a nombre de ' + conductor + '. Se sube solo, aunque no haya señal.';
+      document.getElementById('done_count').textContent = 'Llevas ' + hoy + (hoy === 1 ? ' entrega' : ' entregas') + ' hoy.';
+      document.getElementById('done_view').classList.remove('hidden');
+    });
+
+    document.getElementById('done_btn').addEventListener('click', () => {
+      document.getElementById('done_view').classList.add('hidden');
+      input.focus();
     });
 
     // ====== Panel: Cola de subidas ======
     const STATUS_LABEL = {
-      draft:    { text: "📝 Borrador",  cls: "text-gray-600" },
-      queued:   { text: "🕓 Pendiente", cls: "text-amber-600" },
-      uploading:{ text: "⬆️ Subiendo",  cls: "text-blue-600" },
-      done:     { text: "✅ Listo",     cls: "text-green-700" },
-      error:    { text: "❌ Error",     cls: "text-red-600" },
+      queued:   "Guardado · sube solo",
+      uploading:"Subiendo…",
+      done:     "Subido ✓",
+      error:    "Error",
     };
 
+    function esHoy(ts) {
+      const d = new Date(ts || 0), n = new Date();
+      return d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+    }
+
+    // Devuelve cuántas entregas registró hoy el conductor en este teléfono.
     async function refreshQueuePanel() {
       const jobs = (await UploadQueue.getAllJobs()).filter(j => j.status !== 'draft');
+      const pendientes = jobs.filter(j => j.status === 'queued' || j.status === 'uploading').length;
+      const hoy = jobs.filter(j => esHoy(j.created_at) && (!conductor || j.conductor === conductor)).length;
 
-      if (!jobs.length) {
-        queueList.innerHTML = "";
-        queueEmpty.classList.remove("hidden");
-        return;
-      }
-      queueEmpty.classList.add("hidden");
+      document.getElementById('today_count').textContent = hoy;
+      document.getElementById('sync_dot').classList.toggle('busy', pendientes > 0);
+      document.getElementById('sync_text').textContent = pendientes ? pendientes + ' por subir' : 'hoy · todo subido';
 
+      queueEmpty.classList.toggle("hidden", jobs.length > 0);
       queueList.innerHTML = "";
       jobs.forEach((job) => {
-        const st = STATUS_LABEL[job.status] || STATUS_LABEL.queued;
-        const clientes = (job.orders || []).map(o => o.op).join(", ");
-
-        const row = document.createElement("div");
-        row.className = "flex items-center justify-between bg-gray-50 border rounded-lg p-3 text-sm";
+        const ops = (job.orders || []).map(o => o.op).join(" · ");
+        const cliente = (job.orders && job.orders[0] && job.orders[0].client_name) || ops || "(sin OP)";
 
         // Los jobs terminados liberan sus fotos para no llenar el teléfono, así que
         // el conteo se guarda aparte al marcarlos como listos.
@@ -605,18 +795,18 @@
           ? job.photo_count
           : (job.photos ? job.photos.length : 0);
 
+        const row = document.createElement("div");
+        row.className = "qrow";
+
         const left = document.createElement("div");
-        left.className = "min-w-0";
-        left.innerHTML = `
-          <div class="font-black text-gray-800 truncate">${esc(clientes) || "(sin OP)"}</div>
-          <div class="text-xs text-gray-500 truncate">${nFotos} foto(s)${job.error ? " · " + esc(job.error) : ""}</div>
-        `;
+        left.className = "who";
+        left.innerHTML = `<b>${esc(cliente)}</b><small>${esc(ops)} · ${nFotos} ${nFotos === 1 ? "foto" : "fotos"}${job.conductor ? " · " + esc(job.conductor) : ""}${job.error ? " · " + esc(job.error) : ""}</small>`;
 
         const right = document.createElement("div");
-        right.className = "flex items-center gap-2 shrink-0 ml-3";
+        right.className = "right";
         const badge = document.createElement("span");
-        badge.className = "font-bold " + st.cls;
-        badge.textContent = st.text;
+        badge.className = "qs " + (STATUS_LABEL[job.status] ? job.status : "queued");
+        badge.textContent = STATUS_LABEL[job.status] || STATUS_LABEL.queued;
         right.appendChild(badge);
 
         // Un error permanente (orden inexistente, OPs de clientes distintos) ya no se
@@ -625,7 +815,7 @@
         if (job.status === "error" && job.photos && job.photos.length) {
           const retry = document.createElement("button");
           retry.type = "button";
-          retry.className = "text-xs font-black text-blue-600 hover:underline";
+          retry.className = "act";
           retry.textContent = "Reintentar";
           retry.onclick = async () => {
             retry.disabled = true;
@@ -639,7 +829,8 @@
         if (job.status === "done" || job.status === "error") {
           const dismiss = document.createElement("button");
           dismiss.type = "button";
-          dismiss.className = "text-xs text-gray-400 hover:text-gray-700";
+          dismiss.className = "x";
+          dismiss.setAttribute("aria-label", "Quitar de la lista");
           dismiss.textContent = "✕";
           dismiss.onclick = async () => {
             await UploadQueue.dismissJob(job.job_id);
@@ -652,6 +843,7 @@
         row.appendChild(right);
         queueList.appendChild(row);
       });
+      return hoy;
     }
 
     // ====== Service Worker ======
@@ -665,7 +857,7 @@
       try {
         reg = await navigator.serviceWorker.register('/sw.js');
       } catch (e) {
-        showToast("⚠️ Sin modo offline: no se pudo iniciar el Service Worker.", 5000);
+        showToast("Ojo: sin señal no se podrán guardar entregas en este teléfono.", 5000);
         return;
       }
 
@@ -684,6 +876,9 @@
 
     // ====== Init ======
     (async function init() {
+      conductor = leerSesion();
+      if (conductor) mostrarApp(); else mostrarLogin();
+
       bloquearForm();
       renderOrders();
       await initServiceWorker();
@@ -696,11 +891,7 @@
       if (draft && draft.orders && draft.orders.length) {
         selectedOrders = draft.orders;
         clientNameRef  = draft.orders[0].client_name || null;
-        const first = draft.orders[0];
-        input.value = first.raw || '';
-        display.innerText = "✅ Orden: " + (first.name || first.op);
-        display.style.color = "#059669";
-        display.classList.remove('hidden');
+        input.value = draft.orders[0].raw || '';
         renderOrders();
         habilitarForm();
       }

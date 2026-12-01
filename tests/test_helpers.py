@@ -369,3 +369,70 @@ def test_propuesta_responde_sin_tocar_salesforce(client):
         # Los prototipos no deben llamar a las rutas reales de la app
         assert "/start_upload" not in page and "/get_order_info" not in page
     assert client.get("/propuesta/z").status_code == 404
+
+
+# ---------- Conductores: inicio de sesión y quién entregó ----------
+def test_conductores_por_defecto_sin_pin(app_mod, monkeypatch):
+    monkeypatch.delenv("CONDUCTORES_PIN", raising=False)
+    assert app_mod.conductores() == {"César": None, "Darwin": None}
+
+
+def test_conductores_lee_los_pins(app_mod, monkeypatch):
+    monkeypatch.setenv("CONDUCTORES_PIN", "César:1234, Darwin : 5678")
+    assert app_mod.conductores() == {"César": "1234", "Darwin": "5678"}
+
+
+def test_index_muestra_los_conductores(client, monkeypatch):
+    monkeypatch.delenv("CONDUCTORES_PIN", raising=False)
+    html = client.get("/").get_data(as_text=True)
+    assert 'data-nombre="César"' in html and 'data-nombre="Darwin"' in html
+    assert 'data-pin="no"' in html
+
+
+def test_login_sin_pin_configurado(client, monkeypatch):
+    monkeypatch.delenv("CONDUCTORES_PIN", raising=False)
+    r = client.post("/api/login", json={"nombre": "Darwin"})
+    assert r.status_code == 200 and r.get_json()["ok"] is True
+    assert client.post("/api/login", json={"nombre": "Pedro"}).status_code == 400
+
+
+def test_login_con_pin(client, monkeypatch):
+    monkeypatch.setenv("CONDUCTORES_PIN", "César:1234,Darwin:5678")
+    assert client.post("/api/login", json={"nombre": "César", "pin": "0000"}).status_code == 401
+    assert client.post("/api/login", json={"nombre": "César", "pin": "5678"}).status_code == 401
+    r = client.post("/api/login", json={"nombre": "César", "pin": "1234"})
+    assert r.status_code == 200 and r.get_json()["nombre"] == "César"
+
+
+def test_historial_guarda_el_conductor(client, app_mod):
+    app_mod.save_delivery("OP-0000901", "CLIENTE CONDUCTOR", "", photo_count=1, conductor="Darwin")
+    entregas = client.get("/api/history").get_json()["deliveries"]
+    fila = [d for d in entregas if d["op"] == "OP-0000901"][0]
+    assert fila["conductor"] == "Darwin"
+
+
+def test_start_upload_pasa_el_conductor(client, app_mod, monkeypatch):
+    import io
+    monkeypatch.delenv("CONDUCTORES_PIN", raising=False)
+    recibido = {}
+
+    def falso_process(job_id, ops, payload, conductor=""):
+        recibido["conductor"] = conductor
+        return {"ok": True, "result": {"client_name": "X", "orders": []}}
+
+    monkeypatch.setattr(app_mod, "get_sf", lambda *a, **k: object())
+    monkeypatch.setattr(app_mod, "process_upload", falso_process)
+    data = {
+        "job_id": "job-conductor-1",
+        "order_numbers_json": '["14699"]',
+        "conductor": "César",
+        "photos": (io.BytesIO(b"\xff\xd8\xff"), "foto_2026-12-01T15-00-00-000Z.jpg", "image/jpeg"),
+    }
+    r = client.post("/start_upload", data=data, content_type="multipart/form-data")
+    assert r.status_code == 200 and recibido["conductor"] == "César"
+
+    # Un nombre que no es de la lista se guarda vacío, pero la entrega no se rechaza.
+    data2 = dict(data, job_id="job-conductor-2", conductor="Intruso",
+                 photos=(io.BytesIO(b"\xff\xd8\xff"), "foto.jpg", "image/jpeg"))
+    r2 = client.post("/start_upload", data=data2, content_type="multipart/form-data")
+    assert r2.status_code == 200 and recibido["conductor"] == ""

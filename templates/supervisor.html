@@ -221,7 +221,7 @@
       const map = {};
       deliveries.forEach(e => {
         const k = norm(e.client);
-        if (k && !map[k]) map[k] = { time: e.time };
+        if (k && !map[k]) map[k] = { time: e.time, conductor: e.conductor || '' };
       });
 
       let doneCount = 0;
@@ -237,7 +237,7 @@
                <span class="text-xl shrink-0">✅</span>
                <div class="flex-1 min-w-0">
                  <p class="font-bold text-green-800 text-sm truncate">${esc(name)}</p>
-                 <p class="text-xs text-green-600 mt-0.5">${esc(match.time)}</p>
+                 <p class="text-xs text-green-600 mt-0.5">${esc(match.time)}${match.conductor ? ' · ' + esc(match.conductor) : ''}</p>
                </div>
              </div>`
           : `<div class="bg-white border border-gray-200 rounded-xl px-4 py-3 flex items-center gap-3">

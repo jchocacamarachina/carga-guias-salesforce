@@ -3,6 +3,10 @@ venv/
 env/
 uploads/
 .env
+# Cualquier variante (.env.salesforce, .env.local, .env.produccion...) lleva
+# credenciales reales. Se ignoran todas y se rescata solo la plantilla.
+.env.*
+!.env.example
 *.pyc
 credentials.json
 

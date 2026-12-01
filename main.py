@@ -227,18 +227,68 @@ SF_PASS = os.environ.get("SF_PASS")
 SF_SECURITY_TOKEN = os.environ.get("SF_SECURITY_TOKEN")
 
 MAKE_WEBHOOK_URL = os.environ.get("MAKE_WEBHOOK_URL")
+
+# Conductores del transporte propio que inician sesión en la app de entregas.
+# Formato: CONDUCTORES_PIN="César:1234,Darwin:5678". Si la variable no está, la app
+# muestra los nombres por defecto y no pide PIN: así un deploy sin configurarla no deja
+# a nadie sin poder registrar entregas.
+_CONDUCTORES_DEFAULT = ("César", "Darwin")
+
+
+def conductores() -> dict:
+    """Nombre -> PIN (o None si no hay PIN configurado)."""
+    out = {}
+    for parte in os.environ.get("CONDUCTORES_PIN", "").split(","):
+        if ":" in parte:
+            nombre, pin = (x.strip() for x in parte.split(":", 1))
+            if nombre and pin:
+                out[nombre] = pin
+    return out or {n: None for n in _CONDUCTORES_DEFAULT}
 IMGBB_API_KEY = os.environ.get("IMGBB_API_KEY")
 
 _sf = None
 _sf_lock = threading.Lock()
 _sf_last_ok: float = 0
 _sf_last_error: str | None = None  # último error de conexión, lo reporta /health
-_SF_REVALIDATE_SECS = 300  # re-pinguear SF solo cada 5 minutos
+_sf_last_fail: float = 0           # cuándo falló el último login
+_sf_fallos_seguidos: int = 0       # para escalar la espera entre reintentos
+_sf_verificado: bool = False       # ya se intentó al menos una vez desde el arranque
+_SF_REVALIDATE_SECS = 300          # re-pinguear SF solo cada 5 minutos
+
+# Espera antes de reintentar un login que falló: 1 min, 5 min, 15 min, 30 min.
+#
+# Cada intento de autenticación fallido cuenta contra el bloqueo de la cuenta en
+# Salesforce. Sin este freno, cada búsqueda de cada repartidor disparaba un login: el
+# 12/08, con el token vencido, cada vez que alguien tecleaba una OP se gastaba un
+# intento. Un usuario bloqueado ya no se arregla cargando el token nuevo, hace falta
+# un administrador de Salesforce.
+_SF_BACKOFF_ESCALERA = (60, 300, 900, 1800)
+
+# Garantiza una sola verificación en segundo plano a la vez.
+_sf_verificacion_en_curso = threading.Lock()
 
 
-def get_sf():
-    """Devuelve una instancia de Salesforce activa, reconectando si la sesión expiró."""
-    global _sf, _sf_last_ok, _sf_last_error
+def _sf_espera_actual() -> float:
+    if _sf_fallos_seguidos <= 0:
+        return 0
+    idx = min(_sf_fallos_seguidos - 1, len(_SF_BACKOFF_ESCALERA) - 1)
+    return _SF_BACKOFF_ESCALERA[idx]
+
+
+def sf_espera_restante() -> float:
+    """Segundos que faltan para poder reintentar. 0 = se puede intentar ya."""
+    if not _sf_last_fail:
+        return 0
+    return max(0.0, _sf_espera_actual() - (time.time() - _sf_last_fail))
+
+
+def get_sf(forzar: bool = False):
+    """Devuelve una instancia de Salesforce activa, reconectando si la sesión expiró.
+
+    Con `forzar` se saltea el freno y se rehace el login aunque haya una sesión viva.
+    Lo usa /admin/salesforce/reconectar tras corregir las credenciales.
+    """
+    global _sf, _sf_last_ok, _sf_last_error, _sf_last_fail, _sf_fallos_seguidos, _sf_verificado
 
     # Camino rápido sin lock: es el 99% de los casos. Antes todas las requests se
     # serializaban acá, incluso cuando la sesión estaba fresca, y una reconexión de
@@ -246,11 +296,11 @@ def get_sf():
     # solo cae al camino con lock, que sigue serializado a propósito para no disparar
     # varios logins en paralelo.
     sf_cached = _sf
-    if sf_cached is not None and time.time() - _sf_last_ok < _SF_REVALIDATE_SECS:
+    if not forzar and sf_cached is not None and time.time() - _sf_last_ok < _SF_REVALIDATE_SECS:
         return sf_cached
 
     with _sf_lock:
-        if _sf is not None:
+        if _sf is not None and not forzar:
             if time.time() - _sf_last_ok < _SF_REVALIDATE_SECS:
                 return _sf  # otra request reconectó mientras esperábamos el lock
             try:
@@ -261,16 +311,35 @@ def get_sf():
                 syslog("WARNING", f"Sesión Salesforce muerta, reconectando... ({e})")
                 _sf = None
 
+        if forzar:
+            _sf_fallos_seguidos = 0
+            _sf_last_fail = 0
+        else:
+            espera = sf_espera_restante()
+            if espera > 0:
+                # Freno activo: se responde "no disponible" sin gastar un intento.
+                return None
+
         try:
             _sf = Salesforce(username=SF_USER, password=SF_PASS, security_token=SF_SECURITY_TOKEN)
             _sf_last_ok = time.time()
             _sf_last_error = None
-            syslog("INFO", "Salesforce reconectado correctamente", {"user": SF_USER})
+            _sf_last_fail = 0
+            _sf_fallos_seguidos = 0
+            _sf_verificado = True
+            syslog("INFO", "Salesforce conectado correctamente", {"user": SF_USER})
             return _sf
         except Exception as e:
-            syslog("CRITICAL", f"Error reconectando a Salesforce: {e}", {"user": SF_USER})
             _sf = None
             _sf_last_error = str(e)
+            _sf_last_fail = time.time()
+            _sf_fallos_seguidos += 1
+            _sf_verificado = True
+            syslog("CRITICAL", f"Error conectando a Salesforce: {e}", {
+                "user": SF_USER,
+                "fallos_seguidos": _sf_fallos_seguidos,
+                "proximo_intento_en_seg": int(_sf_espera_actual()),
+            })
             notify_alert(
                 "salesforce_caido",
                 "Salesforce no responde",
@@ -280,9 +349,43 @@ def get_sf():
             return None
 
 
-# Nota: no se conecta a Salesforce al importar el módulo. get_sf() es lazy y se llama en
-# cada uso, así que el login eager solo retrasaba el arranque unos segundos y registraba
-# un CRITICAL si Salesforce estaba momentáneamente caído durante un deploy.
+def verificar_salesforce_en_segundo_plano():
+    """Comprueba la conexión sin bloquear a quien llama.
+
+    Se usa al arrancar y desde /health cuando el último contacto quedó viejo. Antes,
+    si nadie buscaba una orden, /health informaba "sin_usar" y contaba como sano: un
+    cambio de contraseña de noche recién lo descubría el primer repartidor de la
+    mañana. Va en un hilo porque un login contra Salesforce caído puede tardar.
+
+    Sin credenciales configuradas no se intenta nada: /health ya reporta eso aparte,
+    y así los tests no salen a la red al importar el módulo.
+    """
+    if not (SF_USER and SF_PASS):
+        return
+
+    # Una verificación a la vez: /health la pide en cada ping mientras el estado no sea
+    # "ok", y sin este candado se apilarían hilos esperando el mismo login.
+    if not _sf_verificacion_en_curso.acquire(blocking=False):
+        return
+
+    def _run():
+        try:
+            get_sf()
+        except Exception as e:
+            syslog("WARNING", "Fallo la verificacion de Salesforce", {"error": str(e)})
+        finally:
+            _sf_verificacion_en_curso.release()
+
+    try:
+        threading.Thread(target=_run, daemon=True).start()
+    except Exception:
+        _sf_verificacion_en_curso.release()
+        raise
+
+
+# Se verifica al arrancar, pero en segundo plano: el login eager bloqueante retrasaba
+# el arranque varios segundos en cada deploy.
+verificar_salesforce_en_segundo_plano()
 
 
 # ===============================
@@ -372,7 +475,8 @@ def _fail(msg: str, permanent: bool = False) -> dict:
     return {"ok": False, "error": msg, "permanent": permanent}
 
 
-def process_upload(job_id: str, order_numbers_raw: list[str], files_payload: list[dict]) -> dict:
+def process_upload(job_id: str, order_numbers_raw: list[str], files_payload: list[dict],
+                   conductor: str = "") -> dict:
     """Ejecuta el pipeline completo de una entrega. Retorna {ok, result} o {ok: False, error, permanent}."""
     syslog("INFO", f"[job:{job_id}] Iniciando upload", {
         "orders_raw": order_numbers_raw,
@@ -559,6 +663,7 @@ def process_upload(job_id: str, order_numbers_raw: list[str], files_payload: lis
             "uploaded_count": total_photos,
             "timestamp": datetime.now().isoformat(),
             "client_name": client_name_ref,
+            "conductor": conductor,
             "orders": results_per_order
         }
 
@@ -600,6 +705,7 @@ def process_upload(job_id: str, order_numbers_raw: list[str], files_payload: lis
                 order.get("links_html", ""),
                 photo_count=total_photos,
                 webhook_ok=webhook_ok,
+                conductor=conductor,
             )
 
         syslog("INFO", f"[job:{job_id}] Upload completado exitosamente", {
@@ -607,6 +713,7 @@ def process_upload(job_id: str, order_numbers_raw: list[str], files_payload: lis
             "ops": [o["order_number"] for o in results_per_order],
             "photos": total_photos,
             "webhook_ok": webhook_ok,
+            "conductor": conductor,
         })
 
         return {
@@ -697,6 +804,8 @@ def init_db():
         # created_at: timestamp completo. date_key + time_ec no permiten calcular
         # "cuánto hace que no entra una entrega" sin parsear a mano.
         _ensure_column(conn, "deliveries", "created_at", "TEXT")
+        # conductor: quién del transporte propio registró la entrega (vacío en filas viejas).
+        _ensure_column(conn, "deliveries", "conductor", "TEXT DEFAULT ''")
 
 
 def create_upload_job(job_id: str, order_numbers: list[str], photo_count: int) -> bool:
@@ -807,7 +916,7 @@ def finish_upload_job(job_id: str, ok: bool, client_name: str = None, result: di
 
 
 def save_delivery(op: str, client: str, links_html: str, photo_count: int, now_ec=None,
-                  webhook_ok: bool = True):
+                  webhook_ok: bool = True, conductor: str = ""):
     if now_ec is None:
         now_ec = datetime.now(_ECUADOR)
     date_key  = now_ec.strftime("%Y-%m-%d")
@@ -820,10 +929,10 @@ def save_delivery(op: str, client: str, links_html: str, photo_count: int, now_e
         with db() as conn:
             conn.execute(
                 "INSERT INTO deliveries "
-                "(date_key, day_label, time_ec, op, client, photo_count, links_html, webhook_ok, created_at) "
-                "VALUES (?,?,?,?,?,?,?,?,?)",
+                "(date_key, day_label, time_ec, op, client, photo_count, links_html, webhook_ok, created_at, conductor) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?)",
                 (date_key, day_label, time_ec, op, client, photo_count, links_html,
-                 1 if webhook_ok else 0, now_ec.isoformat()),
+                 1 if webhook_ok else 0, now_ec.isoformat(), conductor or ""),
             )
     except Exception as e:
         syslog("ERROR", "Error guardando entrega en DB", {"op": op, "error": str(e)})
@@ -839,7 +948,7 @@ def get_deliveries_for_date(date_key: str) -> list[dict]:
     """Entregas de un día concreto, la más reciente primero."""
     with db() as conn:
         rows = conn.execute(
-            "SELECT time_ec, op, client, photo_count, links_html FROM deliveries "
+            "SELECT time_ec, op, client, photo_count, links_html, conductor FROM deliveries "
             "WHERE date_key = ? ORDER BY id DESC",
             (date_key,),
         ).fetchall()
@@ -850,6 +959,7 @@ def get_deliveries_for_date(date_key: str) -> list[dict]:
             "client": r["client"],
             "photo_count": r["photo_count"],
             "links_html": r["links_html"],
+            "conductor": r["conductor"] or "",
         }
         for r in rows
     ]
@@ -867,7 +977,30 @@ except Exception as e:
 # ===============================
 @app.route("/", methods=["GET"])
 def index():
-    return render_template("index.html")
+    c = conductores()
+    return render_template("index.html", conductores=list(c.keys()),
+                           pin_requerido=any(c.values()))
+
+
+@app.route("/api/login", methods=["POST"])
+def api_login():
+    """Inicio de sesión de un conductor del transporte propio.
+
+    Solo identifica quién registra la entrega; no da acceso a nada más. Sin PIN
+    configurado (CONDUCTORES_PIN vacía) basta con elegir el nombre.
+    """
+    data = request.get_json(silent=True) or {}
+    nombre = str(data.get("nombre") or "").strip()
+    pin = str(data.get("pin") or "").strip()
+    c = conductores()
+    if nombre not in c:
+        return jsonify({"ok": False, "error": "Conductor desconocido"}), 400
+    esperado = c[nombre]
+    if esperado and not _secret_ok(pin, esperado):
+        syslog("WARNING", "Login de conductor con PIN incorrecto", {"conductor": nombre})
+        return jsonify({"ok": False, "error": "PIN incorrecto"}), 401
+    syslog("INFO", "Conductor inició sesión", {"conductor": nombre})
+    return jsonify({"ok": True, "nombre": nombre})
 
 
 @app.route("/propuesta", methods=["GET"])
@@ -897,17 +1030,28 @@ def manifest():
 
 @app.route("/get_order_info/<number>", methods=["GET"])
 def get_order_info(number):
+    """Busca una orden. Distingue "no existe" de "el sistema está caído".
+
+    Antes los dos casos devolvían 200 con `success: false` y la pantalla mostraba
+    "Orden no encontrada" en ambos. Durante la caída del 12/08 el repartidor creyó
+    que estaba tecleando mal el número y siguió reintentando, y cada reintento era
+    otro login fallido contra Salesforce.
+    """
     sf_client = get_sf()
     if sf_client is None:
         syslog("ERROR", "get_order_info llamado pero Salesforce no conectado")
-        return jsonify({"success": False, "error": "Salesforce no conectado"})
+        return jsonify({
+            "success": False,
+            "motivo": "sistema_caido",
+            "error": "Salesforce no conectado",
+        }), 503
 
     op = normalizar_op(number)
     try:
         info = sf_get_order_info(op, sf_client=sf_client)
         if not info:
             syslog("WARNING", "get_order_info: orden no encontrada", {"op": op})
-            return jsonify({"success": False})
+            return jsonify({"success": False, "motivo": "no_encontrada"})
 
         return jsonify({
             "success": True,
@@ -917,8 +1061,14 @@ def get_order_info(number):
             "has_delivery_url": bool(info.get("Link_Guia_de_Entrega__c")),
         })
     except Exception as e:
+        # Una excepción acá es un problema de Salesforce (sesión caída, timeout,
+        # límite de API), no una orden inexistente.
         syslog("ERROR", "get_order_info: excepción", {"op": op, "error": str(e)})
-        return jsonify({"success": False})
+        return jsonify({
+            "success": False,
+            "motivo": "sistema_caido",
+            "error": str(e),
+        }), 503
 
 
 @app.route("/start_upload", methods=["POST"])
@@ -930,6 +1080,13 @@ def start_upload():
 
     order_numbers_json = (request.form.get("order_numbers_json") or "").strip()
     files = request.files.getlist("photos")
+
+    # Quién registró la entrega. Las entregas encoladas antes de que existiera el login
+    # llegan sin conductor: se aceptan igual, con el campo vacío.
+    conductor = (request.form.get("conductor") or "").strip()
+    if conductor and conductor not in conductores():
+        syslog("WARNING", "start_upload: conductor desconocido, se guarda vacío", {"conductor": conductor[:40]})
+        conductor = ""
 
     order_numbers = []
     if order_numbers_json:
@@ -1005,10 +1162,11 @@ def start_upload():
     syslog("INFO", "start_upload: procesando job", {
         "job_id": job_id,
         "orders": order_numbers,
-        "num_photos": len(payload)
+        "num_photos": len(payload),
+        "conductor": conductor,
     })
 
-    outcome = process_upload(job_id, order_numbers, payload)
+    outcome = process_upload(job_id, order_numbers, payload, conductor=conductor)
 
     if outcome["ok"]:
         finish_upload_job(job_id, True, client_name=outcome["result"].get("client_name"), result=outcome["result"])
@@ -1030,6 +1188,10 @@ def start_upload():
 # y no significa que algo esté roto. Conviene activarlo solo si conocés tu ritmo real.
 ALERTA_SIN_ENTREGAS_MIN = int(os.environ.get("ALERTA_SIN_ENTREGAS_MIN", "0"))
 
+# Antigüedad máxima del último contacto con Salesforce antes de que /health lo dé por
+# desactualizado y pida una reverificación.
+_SALUD_SF_MAX_EDAD_SECS = 900  # 15 minutos
+
 
 def _resumen_salud() -> tuple[dict, bool]:
     """Arma el estado del servicio. Retorna (detalle, todo_ok)."""
@@ -1045,16 +1207,23 @@ def _resumen_salud() -> tuple[dict, bool]:
         checks["db"] = f"error: {e}"
         ok = False
 
-    # Salesforce: se reporta el último estado conocido en vez de forzar un login, para
-    # que un monitor pegándole cada 5 minutos no dispare un login cada vez (ni se quede
-    # colgado esperando el timeout cuando SF está caído).
-    if _sf is not None and time.time() - _sf_last_ok < _SF_REVALIDATE_SECS * 2:
+    # Salesforce: se devuelve el último estado conocido, nunca un login sincrónico, para
+    # que un monitor pegándole cada 5 minutos no se quede colgado esperando el timeout
+    # cuando SF está caído. Si el dato quedó viejo se dispara una reverificación en
+    # segundo plano y el resultado entra en el ping siguiente.
+    if _sf is not None and time.time() - _sf_last_ok < _SALUD_SF_MAX_EDAD_SECS:
         checks["salesforce"] = "ok"
     elif _sf_last_error:
         checks["salesforce"] = f"error: {_sf_last_error}"
         ok = False
+    elif not _sf_verificado:
+        # Solo durante los primeros segundos tras el arranque.
+        checks["salesforce"] = "verificando"
     else:
-        checks["salesforce"] = "sin_usar"  # todavía nadie buscó una orden
+        checks["salesforce"] = "sesion_vencida"
+
+    if checks["salesforce"] != "ok" and sf_espera_restante() <= 0:
+        verificar_salesforce_en_segundo_plano()
 
     # Configuración: si falta una credencial, las entregas van a fallar.
     faltantes = [nombre for nombre, valor in (
@@ -1117,6 +1286,26 @@ def health():
     """
     checks, ok = _resumen_salud()
     return jsonify({"ok": ok, "checks": checks}), (200 if ok else 503)
+
+
+@app.route("/admin/salesforce/reconectar")
+@require_admin
+def reconectar_salesforce():
+    """Limpia el freno de reintentos y fuerza un login contra Salesforce.
+
+    Es el complemento del backoff: después de cargar un token nuevo permite confirmar
+    en el acto si quedó bien, en vez de esperar hasta 30 minutos a que el freno ceda.
+    Va protegido con token porque forzar logins es justo lo que puede bloquear la
+    cuenta si alguien lo repite.
+    """
+    cliente = get_sf(forzar=True)
+    if cliente is not None:
+        return jsonify({"ok": True, "mensaje": "Conectado a Salesforce", "user": SF_USER})
+    return jsonify({
+        "ok": False,
+        "error": _sf_last_error or "No se pudo conectar",
+        "user": SF_USER,
+    }), 503
 
 
 @app.route("/health/probar-alerta")
@@ -1258,7 +1447,7 @@ def api_historial_data():
     try:
         with db() as conn:
             rows = conn.execute(
-                "SELECT date_key, day_label, time_ec, op, client, photo_count, links_html, webhook_ok "
+                "SELECT date_key, day_label, time_ec, op, client, photo_count, links_html, webhook_ok, conductor "
                 "FROM deliveries ORDER BY date_key DESC, id DESC"
             ).fetchall()
     except Exception as e:
@@ -1280,6 +1469,7 @@ def api_historial_data():
             "links_html": row["links_html"],
             # Las filas viejas (previas a esta columna) quedan en 1 por el DEFAULT.
             "webhook_ok": bool(row["webhook_ok"]),
+            "conductor": row["conductor"] or "",
         })
     return jsonify([days[k] for k in order_keys])
 

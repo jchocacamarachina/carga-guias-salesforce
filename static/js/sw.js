@@ -8,7 +8,7 @@ importScripts('/static/js/idb-queue.js');
 // IMPORTANTE: subir este número al cambiar app.css, index.html o los JS. Los estáticos
 // se sirven desde caché primero y se refrescan en segundo plano, así que sin bump el
 // repartidor sigue viendo la versión anterior hasta la siguiente apertura de la app.
-const CACHE = 'entregas-shell-v3';
+const CACHE = 'entregas-shell-v4';
 
 // Todo same-origin: si un recurso viniera de un CDN, install fallaría sin red y el
 // SW nunca se activaría.
@@ -110,6 +110,7 @@ function buildFormData(job) {
   const fd = new FormData();
   fd.append('job_id', job.job_id);
   fd.append('order_numbers_json', JSON.stringify(job.orders.map((o) => o.raw)));
+  if (job.conductor) fd.append('conductor', job.conductor);
   job.photos.forEach((p) => fd.append('photos', p.blob, p.name));
   return fd;
 }
