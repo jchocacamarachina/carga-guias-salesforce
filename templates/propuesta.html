@@ -3,23 +3,23 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Entregas · propuesta</title>
+<title>Guías de entrega · propuesta</title>
 <meta name="theme-color" content="#22211E">
 <link rel="icon" href="/static/img/icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800;900&family=Instrument+Sans:wght@400;500;600;700&family=DM+Mono:wght@500&display=swap">
 <style>
-/* Propuesta de rediseño de la app de entregas. Mundo: patio de contenedores (el mismo del sistema de despacho).
-   Claro y de alto contraste a propósito: se usa en la calle, con sol, con una mano.
-   Flujo: lista de hoy → cliente → foto → confirmar. Prototipo con datos de ejemplo: no envía nada. */
+/* Rediseño de la app de entregas tal como funciona hoy: buscar OP → agregar OP del mismo cliente → fotos → subir → cola.
+   Sin funciones nuevas. Mundo: patio de contenedores. Claro y de alto contraste: se usa en la calle, con una mano.
+   Prototipo con datos de ejemplo: no envía nada. */
 :root {
   --concrete: #E6E3DC; --slab: #F6F4EF; --slab-2: #ECE9E2; --asphalt: #22211E; --asphalt-2: #34332E;
   --ink: #1C1B18; --soft: #5A574F; --rule: #CFCBC1;
-  --paint: #F2B705; --paint-ink: #1C1B18; --paint-dim: #FBE9A8;
+  --paint: #F2B705; --paint-ink: #1C1B18;
   --green: #2D6A4B; --green-w: #DCEADF; --oxide: #A5361E; --oxide-w: #F3DCD4; --steel: #2B5884;
   --on-dark: #F2EFE8; --on-dark-soft: #B3AEA1;
   --f-paint: 'Big Shoulders Display', 'Arial Narrow', Impact, sans-serif;
-  --f-body: 'Instrument Sans', 'Segoe UI', Roboto, Arial, sans-serif;
+  --f-body: 'Instrument Sans', 'Segoe UI', Arial, sans-serif;
   --f-mono: 'DM Mono', Consolas, monospace;
   color-scheme: light;
 }
@@ -39,116 +39,98 @@ svg.i { width: 22px; height: 22px; flex: none; stroke: currentColor; fill: none;
 @media (min-width: 980px) {
   .stage { grid-template-columns: 340px 420px; justify-content: center; align-items: start; gap: 48px; padding: 40px 24px; }
   .why { display: grid; gap: 18px; position: sticky; top: 40px; }
-  .app { height: min(860px, calc(100vh - 80px)); border: 10px solid var(--asphalt); border-radius: 34px; overflow: hidden; box-shadow: 0 24px 60px rgba(34,33,30,.25); }
+  .stage .app { height: min(860px, calc(100vh - 80px)); border: 10px solid var(--asphalt); border-radius: 34px; overflow: hidden; box-shadow: 0 24px 60px rgba(34,33,30,.25); }
   .demo-strip { display: none; }
 }
-.why h1 { font: 900 44px/.9 var(--f-paint); text-transform: uppercase; margin: 0; letter-spacing: .01em; }
+.why h1 { font: 900 40px/.92 var(--f-paint); text-transform: uppercase; margin: 0; letter-spacing: .01em; }
 .why h1 span { background: var(--paint); padding: 0 6px; }
-.why ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; counter-reset: w; }
-.why li { display: grid; grid-template-columns: 30px 1fr; gap: 10px; font-size: 15px; }
-.why li::before { counter-increment: w; content: counter(w); font: 800 22px/1 var(--f-paint); color: var(--asphalt); background: var(--paint); width: 30px; height: 30px; display: grid; place-items: center; }
+.why p.lead { margin: 0; font-size: 15px; color: var(--soft); }
+.why ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 12px; }
+.why li { font-size: 15px; padding-left: 18px; position: relative; }
+.why li::before { content: ""; position: absolute; left: 0; top: .5em; width: 9px; height: 9px; background: var(--paint); }
 .why b { font-weight: 700; }
-.why .foot { font-size: 13px; color: var(--soft); border-top: 2px solid var(--ink); padding-top: 12px; }
+.why .foot { font-size: 13px; color: var(--soft); border-top: 2px solid var(--ink); padding-top: 12px; margin: 0; }
 
 /* La app */
 .app { position: relative; width: 100%; max-width: 420px; height: 100dvh; display: flex; flex-direction: column; background: var(--concrete); }
-.demo-strip { background: var(--paint); color: var(--paint-ink); font: 600 12.5px var(--f-body); text-align: center; padding: 6px 12px calc(6px); padding-top: max(6px, env(safe-area-inset-top)); display: flex; justify-content: center; gap: 10px; }
+.demo-strip { background: var(--paint); color: var(--paint-ink); font: 600 12.5px var(--f-body); text-align: center; padding: 6px 12px; padding-top: max(6px, env(safe-area-inset-top)); display: flex; justify-content: center; gap: 10px; }
 .demo-strip button { border: 0; background: none; text-decoration: underline; font-weight: 700; padding: 0; }
-.screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; padding: 14px 12px 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
+.card, .client, .opbox { min-width: 0; }
+.opin input { width: 100%; }
 
-/* Cabecera de asfalto */
-.top { background: var(--asphalt); color: var(--on-dark); padding: 16px 18px 14px; border-bottom: 6px solid var(--paint); display: grid; gap: 10px; }
-.top-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-.date { font: 800 15px var(--f-paint); letter-spacing: .08em; text-transform: uppercase; color: var(--on-dark-soft); }
-.count { display: flex; align-items: baseline; gap: 10px; }
-.count b { font: 900 64px/.8 var(--f-paint); color: var(--paint); }
-.count span { font-size: 17px; color: var(--on-dark); }
-.bar { height: 10px; background: var(--asphalt-2); display: flex; gap: 2px; }
-.bar i { display: block; height: 100%; }
-.bar .ok { background: var(--paint); } .bar .no { background: var(--oxide); }
-.sync { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; color: var(--on-dark); background: var(--asphalt-2); padding: 5px 10px; border-radius: 99px; }
+.top { background: var(--asphalt); color: var(--on-dark); padding: 14px 18px; border-bottom: 6px solid var(--paint); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.top h1 { font: 900 30px/.9 var(--f-paint); text-transform: uppercase; margin: 0; letter-spacing: .01em; }
+.sync { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; background: var(--asphalt-2); padding: 6px 11px; border-radius: 99px; white-space: nowrap; }
 .sync .dot { width: 8px; height: 8px; border-radius: 50%; background: #7BC79B; }
 .sync.busy .dot { background: var(--paint); animation: blink 1s infinite; }
 @keyframes blink { 50% { opacity: .3; } }
 
-/* Lista */
-.sec-h { display: flex; justify-content: space-between; align-items: baseline; padding: 18px 18px 8px; }
-.sec-h h2 { font: 800 20px/1 var(--f-paint); text-transform: uppercase; letter-spacing: .04em; margin: 0; }
-.sec-h span { font-size: 13px; color: var(--soft); }
-.rows { display: grid; gap: 8px; padding: 0 12px; }
-.row { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; width: 100%; text-align: left; background: var(--slab); border: 0; border-radius: 10px; padding: 14px 14px 14px 16px; min-height: 76px; }
-.row:active { transform: scale(.99); background: var(--slab-2); }
-.row .nm { font-size: 18px; font-weight: 600; line-height: 1.2; }
-.row .sub { font-size: 14px; color: var(--soft); grid-column: 1; }
-.row .go { grid-row: 1 / span 2; grid-column: 2; color: var(--soft); }
-.row.done { background: transparent; border: 1.5px solid var(--rule); min-height: 0; padding: 10px 14px; }
-.row.done .nm { font-size: 16px; color: var(--soft); }
-.st { grid-row: 1 / span 2; grid-column: 2; font-size: 13px; font-weight: 700; text-align: right; white-space: nowrap; }
-.st.ok { color: var(--green); } .st.no { color: var(--oxide); }
-.st small { display: block; font-weight: 500; color: var(--soft); }
-.paid { display: inline-block; font: 800 12px var(--f-paint); letter-spacing: .06em; text-transform: uppercase; background: var(--green-w); color: var(--green); padding: 1px 6px; margin-left: 6px; vertical-align: 2px; }
-.empty { margin: 8px 12px; padding: 18px; text-align: center; color: var(--soft); border: 2px dashed var(--rule); border-radius: 10px; font-size: 15px; }
+/* Pasos */
+.card { background: var(--slab); border-radius: 12px; padding: 16px; display: grid; gap: 12px; }
+.card.off { opacity: .45; }
+.step { display: flex; align-items: center; gap: 10px; }
+.step b { font: 900 22px/1 var(--f-paint); width: 30px; height: 30px; display: grid; place-items: center; background: var(--asphalt); color: var(--paint); flex: none; }
+.step h2 { font: 800 21px/1 var(--f-paint); text-transform: uppercase; letter-spacing: .04em; margin: 0; }
+.step span { margin-left: auto; font-size: 13px; color: var(--soft); }
 
-/* Barra inferior */
-.dock { padding: 10px 12px; padding-bottom: max(12px, env(safe-area-inset-bottom)); background: var(--concrete); border-top: 1px solid var(--rule); display: grid; gap: 8px; }
-.btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 58px; border-radius: 12px; border: 0; font: 700 18px var(--f-body); }
+.opbox { display: flex; align-items: stretch; gap: 8px; }
+.opin { flex: 1; display: flex; align-items: center; background: #fff; border: 3px solid var(--ink); border-radius: 10px; min-width: 0; }
+.opin span { font: 800 26px var(--f-paint); padding: 0 4px 0 12px; color: var(--soft); }
+.opin input { flex: 1; min-width: 0; border: 0; background: transparent; font: 800 30px var(--f-paint); padding: 8px 6px; letter-spacing: .04em; outline: none; }
+.opin:focus-within { border-color: var(--steel); }
+.btn { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 56px; border-radius: 10px; border: 0; font: 700 17px var(--f-body); padding: 0 16px; }
 .btn.paint { background: var(--paint); color: var(--paint-ink); }
-.btn.go { background: var(--green); color: #fff; }
-.btn.ghost { background: transparent; border: 2px solid var(--ink); min-height: 52px; font-size: 16px; }
-.btn.quiet { background: transparent; min-height: 48px; font-size: 16px; color: var(--oxide); text-decoration: underline; text-underline-offset: 4px; }
+.btn.go { background: var(--green); color: #fff; width: 100%; min-height: 60px; font-size: 18px; }
+.btn.ghost { background: transparent; border: 2px solid var(--ink); }
+.btn.wide { width: 100%; }
 .btn:disabled { opacity: .35; cursor: not-allowed; }
 .btn:active:not(:disabled) { transform: scale(.985); }
+.msg { margin: 0; font-size: 14.5px; padding: 10px 12px; border-radius: 8px; }
+.msg.bad { background: var(--oxide-w); color: var(--oxide); font-weight: 600; }
+.msg.info { color: var(--soft); padding: 0; }
 
-/* Detalle de entrega */
-.back { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--on-dark); font-weight: 600; padding: 4px 0; }
-.who h1 { font: 800 34px/.95 var(--f-paint); text-transform: uppercase; margin: 0; letter-spacing: .01em; color: var(--on-dark); }
+.client { background: #fff; border: 2px solid var(--green); border-radius: 10px; padding: 12px 14px; display: grid; gap: 10px; }
+.client .nm { font-size: 19px; font-weight: 700; line-height: 1.2; display: flex; gap: 8px; align-items: center; }
+.client .nm svg { color: var(--green); }
 .ops { display: flex; flex-wrap: wrap; gap: 6px; }
-.ops span { font: 500 13px var(--f-mono); background: var(--asphalt-2); color: var(--on-dark); padding: 3px 8px; border-radius: 4px; }
-.block { padding: 16px 18px; display: grid; gap: 12px; }
-.addr { font-size: 16px; }
-.addr small { display: block; color: var(--soft); font-size: 14px; }
-.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.duo .btn { min-height: 50px; font-size: 15px; background: var(--slab); border: 1.5px solid var(--rule); }
-.load { display: flex; align-items: center; gap: 12px; background: var(--slab); border-radius: 10px; padding: 12px 14px; }
-.load b { font: 900 40px/.9 var(--f-paint); }
-.load span { font-size: 15px; }
+.op { display: inline-flex; align-items: center; gap: 4px; font: 500 14px var(--f-mono); background: var(--slab-2); padding: 5px 6px 5px 10px; border-radius: 6px; }
+.op button { border: 0; background: none; padding: 2px; display: grid; place-items: center; color: var(--soft); }
+.op button svg { width: 16px; height: 16px; }
+.link { border: 0; background: none; padding: 4px 0; font-weight: 700; font-size: 15px; text-decoration: underline; text-underline-offset: 4px; justify-self: start; color: var(--steel); }
+
 .shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.shot { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--slab-2); max-width: 100%; }
+.shot { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--slab-2); }
 .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .shot button { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border-radius: 50%; border: 0; background: rgba(28,27,24,.75); color: #fff; display: grid; place-items: center; }
 .shot button svg { width: 16px; height: 16px; }
-.hint { font-size: 14px; color: var(--soft); text-align: center; margin: 0; }
+.photorow { display: flex; gap: 8px; }
+.photorow .btn.paint { flex: 1; }
 
-/* No entregado */
-.reasons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.reason { min-height: 64px; border-radius: 10px; border: 2px solid var(--rule); background: var(--slab); font-weight: 600; font-size: 15px; padding: 8px 10px; text-align: left; line-height: 1.2; }
-.reason[aria-pressed="true"] { border-color: var(--oxide); background: var(--oxide-w); color: var(--oxide); }
-.field { width: 100%; border: 2px solid var(--rule); background: var(--slab); border-radius: 10px; padding: 12px; font-size: 16px; }
-.field:focus { outline: none; border-color: var(--ink); }
+.queue { display: grid; gap: 6px; }
+.qi { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border: 1.5px solid var(--rule); border-radius: 10px; font-size: 14.5px; }
+.qi .who { min-width: 0; }
+.qi .who b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qi .who small { color: var(--soft); font-family: var(--f-mono); font-size: 12.5px; }
+.qs { font-weight: 700; font-size: 13px; white-space: nowrap; }
+.qs.ok { color: var(--green); } .qs.wait { color: var(--soft); } .qs.up { color: var(--steel); }
 
-/* Buscar por OP */
-.opbox { display: flex; align-items: center; background: var(--slab); border: 3px solid var(--ink); border-radius: 12px; overflow: hidden; }
-.opbox span { font: 800 30px var(--f-paint); padding: 0 6px 0 14px; color: var(--soft); }
-.opbox input { flex: 1; min-width: 0; border: 0; background: transparent; font: 800 34px var(--f-paint); padding: 10px 8px; letter-spacing: .04em; outline: none; }
+.dock { padding: 10px 12px; padding-bottom: max(12px, env(safe-area-inset-bottom)); background: var(--concrete); border-top: 1px solid var(--rule); }
 
-/* Confirmación */
 .done-full { position: absolute; inset: 0; background: var(--green); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 28px; text-align: center; z-index: 5; }
-.done-full.no { background: var(--oxide); }
 .done-full .ring { width: 104px; height: 104px; border-radius: 50%; border: 6px solid #fff; display: grid; place-items: center; }
 .done-full .ring svg { width: 56px; height: 56px; stroke-width: 3; }
 .done-full h2 { font: 900 46px/.9 var(--f-paint); text-transform: uppercase; margin: 0; }
 .done-full p { margin: 0; font-size: 17px; max-width: 28ch; }
-.done-full .btn { max-width: 320px; background: #fff; color: var(--ink); margin-top: 10px; }
+.done-full .btn { background: #fff; color: var(--ink); min-width: 240px; margin-top: 8px; }
 
-/* Hoja "qué cambia" en el teléfono */
 .sheet { position: absolute; inset: auto 0 0 0; background: var(--slab); border-top: 6px solid var(--paint); padding: 20px 20px max(20px, env(safe-area-inset-bottom)); z-index: 6; box-shadow: 0 -18px 40px rgba(34,33,30,.25); max-height: 85%; overflow: auto; }
 .sheet .why { display: grid; position: static; }
 .scrim { position: absolute; inset: 0; background: rgba(28,27,24,.4); z-index: 5; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .screen { animation: in .22s cubic-bezier(.16, 1, .3, 1); }
-  @keyframes in { from { transform: translateX(12px); opacity: .6; } to { transform: none; opacity: 1; } }
+  .client, .shot { animation: in .2s cubic-bezier(.16, 1, .3, 1); }
+  @keyframes in { from { transform: translateY(6px); opacity: .5; } to { transform: none; opacity: 1; } }
   .done-full .ring { animation: pop .35s cubic-bezier(.34, 1.56, .64, 1); }
   @keyframes pop { from { transform: scale(.6); } to { transform: none; } }
 }
@@ -159,178 +141,140 @@ svg.i { width: 22px; height: 22px; flex: none; stroke: currentColor; fill: none;
   <aside class="why" id="whyDesk"></aside>
   <div class="app" id="app">
     <div class="demo-strip">Propuesta con datos de ejemplo · no envía nada <button type="button" data-act="why">¿Qué cambia?</button></div>
-    <div id="view" class="screen"></div>
+    <header class="top"><h1>Guías de entrega</h1><span id="sync"></span></header>
+    <div class="scroll" id="main"></div>
+    <div class="dock" id="dock"></div>
   </div>
 </div>
 
 <template id="whyTpl">
-  <h1>Entregar en <span>2 toques</span></h1>
-  <ol>
-    <li><span><b>Abre con la lista de hoy.</b> Tocas el cliente; ya no hay que escribir la OP en la calle.</span></li>
-    <li><span><b>Foto y confirmar.</b> Esa es toda la entrega. La cámara se abre con un toque.</span></li>
-    <li><span><b>Las OP del mismo cliente van juntas</b>, sin agregarlas una por una.</span></li>
-    <li><span><b>“No se pudo entregar”</b> con el motivo en un toque: el pedido pasa a mañana y queda medido.</span></li>
-    <li><span><b>Maps y llamar</b> desde la misma entrega.</span></li>
-    <li><span><b>Sabes cuánto te falta</b> y que tus fotos se suben solas, aunque no haya señal.</span></li>
-  </ol>
-  <p class="foot">Prototipo con datos de ejemplo: no envía nada a Salesforce ni a los clientes. La lista de hoy depende del MVP 1 del plan; mientras tanto, “Buscar por OP” funciona como hoy.</p>
+  <h1>La misma app, <span>más fácil</span></h1>
+  <p class="lead">Mismos pasos y mismas funciones de hoy: buscar la OP, sumar otras OP del cliente, tomar fotos y subir. Cambia cómo se ve y cuánto cuesta usarla en la calle.</p>
+  <ul>
+    <li><b>Número de OP grande</b> y teclado numérico: se escribe bien con una mano.</li>
+    <li><b>El cliente se confirma en grande</b> apenas se encuentra la OP, para no subir fotos al pedido equivocado.</li>
+    <li><b>Cada foto se puede quitar</b> sola, sin borrar todas.</li>
+    <li><b>El botón de subir queda siempre abajo,</b> al alcance del pulgar, y dice cuántas fotos va a subir.</li>
+    <li><b>La cola habla claro:</b> “guardado en el teléfono”, “subiendo”, “subido”. Arriba se ve si queda algo pendiente.</li>
+    <li><b>Alto contraste</b> para leer bajo el sol.</li>
+  </ul>
+  <p class="foot">Prototipo con datos de ejemplo: no envía nada a Salesforce ni a los clientes. Prueba con la OP 14699 y luego agrega la 14701.</p>
 </template>
 
 <script>
 (function () {
   "use strict";
   var IC = {
-    back: '<svg class="i" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>',
-    go: '<svg class="i" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>',
     cam: '<svg class="i" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
     check: '<svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
     x: '<svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
-    map: '<svg class="i" viewBox="0 0 24 24"><path d="M12 21s-6.5-6.2-6.5-11.2a6.5 6.5 0 0 1 13 0C18.5 14.8 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.3"/></svg>',
-    phone: '<svg class="i" viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>',
-    search: '<svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg>',
-    box: '<svg class="i" viewBox="0 0 24 24"><path d="M3 8l9-4 9 4v9l-9 4-9-4z"/><path d="M3 8l9 4 9-4M12 12v9"/></svg>'
+    up: '<svg class="i" viewBox="0 0 24 24"><path d="M12 16V5M7 10l5-5 5 5M5 19h14"/></svg>',
+    search: '<svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg>'
   };
-  var REASONS = ["Cliente ausente", "No contesta", "Dirección incorrecta", "No pagó", "No alcanzó el tiempo", "Falta mercadería", "No entró en el camión", "Otro"];
-
-  /* Datos de ejemplo (ficticios) */
-  var LIST = [
-    { id: 1, n: "Andrea Salazar", ops: ["OP-0014702"], dir: "Av. 6 de Diciembre N34-120", zona: "La Carolina, Quito", bultos: 2, pag: true, est: "ok", hora: "09:18" },
-    { id: 2, n: "Ferretería El Tornillo", ops: ["OP-0014688", "OP-0014690"], dir: "Calle Chimborazo y Bolívar", zona: "Conocoto", bultos: 5, pag: true, est: "ok", hora: "09:57" },
-    { id: 3, n: "Jorge Paredes", ops: ["OP-0014711"], dir: "Pasaje Los Olivos E3-55", zona: "Calderón", bultos: 1, pag: true, est: "no", motivo: "Cliente ausente" },
-    { id: 4, n: "Lucía Andrade", ops: ["OP-0014693"], dir: "Av. Eloy Alfaro N50-18", zona: "El Inca, Quito", bultos: 3, pag: true, est: "ok", hora: "10:41" },
-    { id: 5, n: "Carlos Mendoza", ops: ["OP-0014720"], dir: "Calle Los Pinos 214", zona: "Cumbayá", bultos: 1, pag: true, est: "pend" },
-    { id: 6, n: "Distribuidora Rocío", ops: ["OP-0014699", "OP-0014701", "OP-0014705"], dir: "Av. Maldonado S12-80", zona: "Chillogallo, Quito", bultos: 8, pag: true, est: "pend" },
-    { id: 7, n: "Patricia Villacís", ops: ["OP-0014715"], dir: "Calle Rumipamba y Amazonas", zona: "Iñaquito, Quito", bultos: 2, pag: true, est: "pend" },
-    { id: 8, n: "Diego Cevallos", ops: ["OP-0014718"], dir: "Urb. Santa Rosa, casa 12", zona: "Tumbaco", bultos: 4, pag: true, est: "pend" }
-  ];
-  var S = { view: "list", sel: null, photos: [], reason: null, other: "", op: "", queue: 0, uploading: false, sheet: false };
-  var $view = document.getElementById("view");
-  var $app = document.getElementById("app");
+  /* Órdenes de ejemplo (ficticias) */
+  var DB = {
+    "14720": "Carlos Mendoza", "14699": "Distribuidora Rocío", "14701": "Distribuidora Rocío", "14705": "Distribuidora Rocío",
+    "14688": "Ferretería El Tornillo", "14690": "Ferretería El Tornillo", "14715": "Patricia Villacís"
+  };
+  var S = { op: "", ops: [], client: null, err: "", adding: false, add: "", addErr: "", photos: [], queue: [], done: false, sheet: false };
+  var $main = document.getElementById("main"), $dock = document.getElementById("dock"), $sync = document.getElementById("sync"), $app = document.getElementById("app");
   document.getElementById("whyDesk").innerHTML = document.getElementById("whyTpl").innerHTML;
 
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
-  function now() { var d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
-  function get(id) { return LIST.filter(function (x) { return x.id === id; })[0]; }
-  function pending() { return LIST.filter(function (x) { return x.est === "pend"; }); }
-  function today() {
-    var d = new Date(), D = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"], M = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
-    return D[d.getDay()] + " " + d.getDate() + " " + M[d.getMonth()];
-  }
-  function syncChip() {
-    if (S.uploading) return '<span class="sync busy"><span class="dot"></span>Subiendo ' + S.queue + (S.queue === 1 ? " entrega" : " entregas") + "…</span>";
-    return '<span class="sync"><span class="dot"></span>Todo subido</span>';
-  }
-
-  function vList() {
-    var ok = LIST.filter(function (x) { return x.est === "ok"; }).length, no = LIST.filter(function (x) { return x.est === "no"; }).length, pe = pending(), tot = LIST.length;
-    var h = '<div class="top"><div class="top-row"><span class="date">' + today() + "</span>" + syncChip() + "</div>" +
-      '<div class="count"><b>' + ok + "/" + tot + "</b><span>entregadas" + (no ? " · " + no + " no se pudo" : "") + "</span></div>" +
-      '<div class="bar" aria-hidden="true">' + LIST.map(function (x) { return '<i class="' + (x.est === "ok" ? "ok" : x.est === "no" ? "no" : "") + '" style="flex:1"></i>'; }).join("") + "</div></div>";
-    h += '<div class="scroll"><div class="sec-h"><h2>Te faltan ' + pe.length + "</h2><span>Lista del día</span></div>";
-    h += pe.length ? '<div class="rows">' + pe.map(function (x) {
-      return '<button class="row" data-open="' + x.id + '"><span class="nm">' + esc(x.n) + (x.pag ? '<span class="paid">Pagado</span>' : "") + '</span><span class="go">' + IC.go + '</span><span class="sub">' + esc(x.zona) + " · " + x.bultos + (x.bultos === 1 ? " bulto" : " bultos") + "</span></button>";
-    }).join("") + "</div>" : '<p class="empty">No te falta ninguna. Buen trabajo.</p>';
-    var hechas = LIST.filter(function (x) { return x.est !== "pend"; });
-    if (hechas.length) h += '<div class="sec-h"><h2>Hechas</h2><span>' + hechas.length + '</span></div><div class="rows">' + hechas.map(function (x) {
-      return '<div class="row done"><span class="nm">' + esc(x.n) + '</span><span class="st ' + x.est + '">' + (x.est === "ok" ? "Entregado " + esc(x.hora) : "No entregado<small>" + esc(x.motivo) + "</small>") + "</span></div>";
-    }).join("") + "</div>";
-    h += '<div style="height:16px"></div></div><div class="dock"><button class="btn ghost" data-act="buscar">' + IC.search + "Buscar por OP</button></div>";
-    return h;
-  }
-
-  function vDetalle() {
-    var x = get(S.sel), n = S.photos.length;
-    var h = '<div class="top"><button class="back" data-act="list">' + IC.back + 'Hoy</button><div class="who"><h1>' + esc(x.n) + "</h1></div>" +
-      '<div class="ops">' + x.ops.map(function (o) { return "<span>" + esc(o) + "</span>"; }).join("") + "</div></div>";
-    h += '<div class="scroll"><div class="block">' +
-      '<div class="addr">' + esc(x.dir) + "<small>" + esc(x.zona) + "</small></div>" +
-      '<div class="duo"><a class="btn" href="https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(x.dir + ", " + x.zona) + '" target="_blank" rel="noopener">' + IC.map + "Abrir en Maps</a><button class=\"btn\" data-act=\"call\">" + IC.phone + "Llamar</button></div>" +
-      '<div class="load">' + IC.box + "<b>" + x.bultos + "</b><span>" + (x.bultos === 1 ? "bulto" : "bultos") + " por entregar" + (x.ops.length > 1 ? "<br><small style=\"color:var(--soft)\">" + x.ops.length + " órdenes del mismo cliente, juntas</small>" : "") + "</span></div>";
-    if (n) h += '<div class="shots">' + S.photos.map(function (p, i) { return '<div class="shot"><img src="' + p + '" alt="Foto ' + (i + 1) + ' de la entrega"><button type="button" data-del="' + i + '" aria-label="Quitar foto ' + (i + 1) + '">' + IC.x + "</button></div>"; }).join("") + "</div>";
-    else h += '<p class="hint">Toma una foto del pedido entregado.</p>';
-    h += "</div></div>";
-    h += '<div class="dock">' + (n
-      ? '<button class="btn go" data-act="confirmar">' + IC.check + "Confirmar entrega</button><button class=\"btn ghost\" data-act=\"foto\">" + IC.cam + "Otra foto</button>"
-      : '<button class="btn paint" data-act="foto">' + IC.cam + "Tomar foto</button>") +
-      '<button class="btn quiet" data-act="noentrega">No se pudo entregar</button></div>';
-    return h;
-  }
-
-  function vNoEntrega() {
-    var x = get(S.sel);
-    var h = '<div class="top"><button class="back" data-act="detalle">' + IC.back + 'Volver</button><div class="who"><h1>No se pudo entregar</h1></div><div class="ops"><span>' + esc(x.n) + "</span></div></div>";
-    h += '<div class="scroll"><div class="block"><p style="margin:0;font-weight:600">¿Qué pasó?</p><div class="reasons">' +
-      REASONS.map(function (r) { return '<button class="reason" data-reason="' + esc(r) + '" aria-pressed="' + (S.reason === r) + '">' + esc(r) + "</button>"; }).join("") + "</div>" +
-      (S.reason === "Otro" ? '<input class="field" id="otro" placeholder="Escribe qué pasó" value="' + esc(S.other) + '">' : "") +
-      '<p class="hint">El pedido pasa a la lista de mañana y queda anotado el motivo.</p></div></div>';
-    h += '<div class="dock"><button class="btn paint" data-act="guardarno"' + (S.reason && (S.reason !== "Otro" || S.other.trim()) ? "" : " disabled") + ">Guardar y seguir</button></div>";
-    return h;
-  }
-
-  function vBuscar() {
-    var h = '<div class="top"><button class="back" data-act="list">' + IC.back + 'Hoy</button><div class="who"><h1>Buscar por OP</h1></div></div>';
-    var q = S.op.replace(/\D/g, ""), hit = q.length >= 3 ? LIST.filter(function (x) { return x.ops.some(function (o) { return o.replace(/\D/g, "").indexOf(q) >= 0; }); }) : [];
-    h += '<div class="scroll"><div class="block"><label for="op" style="font-weight:600">Número de la orden</label><div class="opbox"><span>OP-</span><input id="op" inputmode="numeric" autocomplete="off" placeholder="14720" value="' + esc(S.op) + '"></div>';
-    if (q.length >= 3) h += hit.length ? '<div class="rows" style="padding:0">' + hit.map(function (x) { return '<button class="row" data-open="' + x.id + '"><span class="nm">' + esc(x.n) + '</span><span class="go">' + IC.go + '</span><span class="sub">' + esc(x.ops.join(" · ")) + "</span></button>"; }).join("") + "</div>"
-      : '<p class="empty" style="margin:0">No está en la lista de hoy. En la app real se busca en Salesforce, como ahora.</p>';
-    else h += '<p class="hint">Para pedidos que no están en tu lista de hoy. Prueba con 14720.</p>';
-    return h + "</div></div>";
-  }
-
-  function vDone(no) {
-    var nx = pending()[0];
-    return '<div class="done-full' + (no ? " no" : "") + '" role="status"><div class="ring">' + (no ? IC.x : IC.check) + "</div><h2>" + (no ? "Anotado" : "Entregado") + "</h2><p>" +
-      (no ? "Pasa a la lista de mañana." : "Las fotos se suben solas, aunque no haya señal.") + "</p>" +
-      (nx ? '<button class="btn" data-open="' + nx.id + '">Siguiente: ' + esc(nx.n) + "</button>" : '<button class="btn" data-act="list">Ver el día</button>') + "</div>";
-  }
+  function num(v) { return String(v || "").replace(/\D/g, "").replace(/^0+/, ""); }
+  function opLabel(n) { return "OP-" + String(n).padStart(7, "0"); }
 
   function render(focus) {
-    var v = S.view;
-    $view.className = "screen";
-    void $view.offsetWidth;
-    $view.innerHTML = v === "list" ? vList() : v === "detalle" ? vDetalle() : v === "no" ? vNoEntrega() : v === "buscar" ? vBuscar() : v === "done" ? vList() + vDone(false) : vList() + vDone(true);
-    var sh = $app.querySelector(".sheet"); if (sh) sh.remove(); var sc = $app.querySelector(".scrim"); if (sc) sc.remove();
-    if (S.sheet) { $app.insertAdjacentHTML("beforeend", '<div class="scrim" data-act="closewhy"></div><div class="sheet" role="dialog" aria-label="Qué cambia"><div class="why">' + document.getElementById("whyTpl").innerHTML + '</div><button class="btn ghost" style="margin-top:16px" data-act="closewhy">Entendido</button></div>'); }
+    var pend = S.queue.filter(function (q) { return q.st !== "ok"; }).length;
+    $sync.innerHTML = pend ? '<span class="sync busy"><span class="dot"></span>' + pend + (pend === 1 ? " envío pendiente" : " envíos pendientes") + "</span>" : '<span class="sync"><span class="dot"></span>Todo subido</span>';
+
+    var h = '<section class="card"><div class="step"><b>1</b><h2>Orden</h2></div>';
+    if (!S.client) {
+      h += '<div class="opbox"><label class="opin"><span>OP-</span><input id="op" inputmode="numeric" autocomplete="off" placeholder="14720" value="' + esc(S.op) + '" aria-label="Número de la orden"></label><button class="btn paint" data-act="buscar" aria-label="Buscar orden">' + IC.search + "</button></div>" +
+        (S.err ? '<p class="msg bad">' + esc(S.err) + "</p>" : '<p class="msg info">Escribe solo los números de la orden.</p>');
+    } else {
+      h += '<div class="client"><div class="nm">' + IC.check + esc(S.client) + '</div><div class="ops">' + S.ops.map(function (o) { return '<span class="op">' + opLabel(o) + '<button data-rmop="' + o + '" aria-label="Quitar ' + opLabel(o) + '">' + IC.x + "</button></span>"; }).join("") + "</div>";
+      if (S.adding) h += '<div class="opbox"><label class="opin"><span>OP-</span><input id="add" inputmode="numeric" autocomplete="off" placeholder="14701" value="' + esc(S.add) + '" aria-label="Otra orden del mismo cliente"></label><button class="btn paint" data-act="agregar">Agregar</button></div>' + (S.addErr ? '<p class="msg bad">' + esc(S.addErr) + "</p>" : "");
+      else h += '<button class="link" data-act="otra">+ Otra OP del mismo cliente</button>';
+      h += "</div>";
+    }
+    h += "</section>";
+
+    var on = !!S.client;
+    h += '<section class="card' + (on ? "" : " off") + '"><div class="step"><b>2</b><h2>Fotos</h2>' + (S.photos.length ? "<span>" + S.photos.length + (S.photos.length === 1 ? " foto" : " fotos") + "</span>" : "") + "</div>";
+    if (S.photos.length) h += '<div class="shots">' + S.photos.map(function (p, i) { return '<div class="shot"><img src="' + p + '" alt="Foto ' + (i + 1) + '"><button data-del="' + i + '" aria-label="Quitar foto ' + (i + 1) + '">' + IC.x + "</button></div>"; }).join("") + "</div>";
+    h += '<div class="photorow"><button class="btn paint" data-act="foto"' + (on ? "" : " disabled") + ">" + IC.cam + (S.photos.length ? "Otra foto" : "Tomar foto") + "</button>" + (S.photos.length > 1 ? '<button class="btn ghost" data-act="limpiar">Borrar todas</button>' : "") + "</div>" +
+      '<p class="msg info">' + (on ? "Cada foto queda guardada en el teléfono al instante, aunque se cierre la app." : "Primero busca la orden.") + "</p></section>";
+
+    if (S.queue.length) h += '<section class="card"><div class="step"><b>3</b><h2>Envíos</h2></div><div class="queue">' + S.queue.slice().reverse().map(function (q) {
+      var st = q.st === "ok" ? '<span class="qs ok">Subido ✓</span>' : q.st === "up" ? '<span class="qs up">Subiendo…</span>' : '<span class="qs wait">Guardado en el teléfono</span>';
+      return '<div class="qi"><div class="who"><b>' + esc(q.client) + "</b><small>" + q.ops.map(opLabel).join(" · ") + " · " + q.n + (q.n === 1 ? " foto" : " fotos") + "</small></div>" + st + "</div>";
+    }).join("") + "</div></section>";
+    $main.innerHTML = h;
+
+    $dock.innerHTML = '<button class="btn go" data-act="subir"' + (on && S.photos.length ? "" : " disabled") + ">" + IC.up + (S.photos.length ? "Subir " + S.photos.length + (S.photos.length === 1 ? " foto" : " fotos") : "Subir fotos") + "</button>";
+
+    var old = $app.querySelectorAll(".done-full,.sheet,.scrim"); for (var i = 0; i < old.length; i++) old[i].remove();
+    if (S.done) $app.insertAdjacentHTML("beforeend", '<div class="done-full" role="status"><div class="ring">' + IC.check + "</div><h2>Listo</h2><p>Las fotos quedaron guardadas y se suben solas, aunque no haya señal.</p><button class=\"btn\" data-act=\"nueva\">Nueva entrega</button></div>");
+    if (S.sheet) $app.insertAdjacentHTML("beforeend", '<div class="scrim" data-act="closewhy"></div><div class="sheet" role="dialog" aria-label="Qué cambia"><div class="why">' + document.getElementById("whyTpl").innerHTML + '</div><button class="btn ghost wide" style="margin-top:16px" data-act="closewhy">Entendido</button></div>');
     if (focus) { var el = document.getElementById(focus); if (el) { el.focus(); var l = el.value.length; try { el.setSelectionRange(l, l); } catch (e) {} } }
   }
-  function go(view) { S.view = view; render(); }
-  function open(id) { S.sel = id; S.photos = []; S.reason = null; S.other = ""; go("detalle"); }
-  function upload() {
-    S.queue++; S.uploading = true;
-    clearTimeout(upload.t); upload.t = setTimeout(function () { S.uploading = false; S.queue = 0; if (S.view === "list") render(); }, 3500);
+
+  function buscar() {
+    var n = num(S.op);
+    if (!n) { S.err = "Escribe el número de la orden."; return render("op"); }
+    if (!DB[n]) { S.err = "No existe la orden " + opLabel(n) + ". Revisa el número."; return render("op"); }
+    S.err = ""; S.client = DB[n]; S.ops = [n]; render();
   }
-  function takePhoto() {
+  function agregar() {
+    var n = num(S.add);
+    if (!n) { S.addErr = "Escribe el número de la orden."; return render("add"); }
+    if (S.ops.indexOf(n) >= 0) { S.addErr = "Esa orden ya está agregada."; return render("add"); }
+    if (!DB[n]) { S.addErr = "No existe la orden " + opLabel(n) + "."; return render("add"); }
+    if (DB[n] !== S.client) { S.addErr = opLabel(n) + " es de " + DB[n] + ", no de " + S.client + "."; return render("add"); }
+    S.ops.push(n); S.add = ""; S.addErr = ""; S.adding = false; render();
+  }
+  function foto() {
     var inp = document.createElement("input");
     inp.type = "file"; inp.accept = "image/*"; inp.capture = "environment";
     inp.style.cssText = "position:fixed;left:-999px;opacity:0";
     document.body.appendChild(inp);
-    inp.addEventListener("change", function () {
-      var f = inp.files && inp.files[0]; inp.remove();
-      if (f && /^image\//.test(f.type)) { S.photos.push(URL.createObjectURL(f)); render(); }
-    });
+    inp.addEventListener("change", function () { var f = inp.files && inp.files[0]; inp.remove(); if (f && /^image\//.test(f.type)) { S.photos.push(URL.createObjectURL(f)); render(); } });
     inp.click();
+  }
+  function subir() {
+    var q = { client: S.client, ops: S.ops.slice(), n: S.photos.length, st: "wait" };
+    S.queue.push(q); S.done = true;
+    S.op = ""; S.ops = []; S.client = null; S.photos = []; S.adding = false;
+    render();
+    setTimeout(function () { q.st = "up"; render(); }, 1800);
+    setTimeout(function () { q.st = "ok"; render(); }, 4500);
+    clearTimeout(subir.t); subir.t = setTimeout(function () { if (S.done) { S.done = false; render("op"); } }, 4000);
   }
 
   document.addEventListener("click", function (e) {
-    var t = e.target.closest("[data-act],[data-open],[data-reason],[data-del]"); if (!t) return;
-    if (t.dataset.open) return open(+t.dataset.open);
-    if (t.dataset.reason) { S.reason = t.dataset.reason; return render(S.reason === "Otro" ? "otro" : null); }
+    var t = e.target.closest("[data-act],[data-del],[data-rmop]"); if (!t) return;
     if (t.dataset.del) { S.photos.splice(+t.dataset.del, 1); return render(); }
+    if (t.dataset.rmop) { S.ops = S.ops.filter(function (o) { return o !== t.dataset.rmop; }); if (!S.ops.length) { S.client = null; S.photos = []; } return render(S.client ? null : "op"); }
     var a = t.dataset.act;
-    if (a === "list") return go("list");
-    if (a === "detalle") return go("detalle");
-    if (a === "buscar") { S.op = ""; go("buscar"); var el = document.getElementById("op"); if (el) el.focus(); return; }
-    if (a === "foto") return takePhoto();
-    if (a === "noentrega") { S.reason = null; S.other = ""; return go("no"); }
-    if (a === "call") { t.textContent = "En la app real llama al cliente"; return; }
-    if (a === "confirmar") { var x = get(S.sel); x.est = "ok"; x.hora = now(); upload(); return go("done"); }
-    if (a === "guardarno") { var y = get(S.sel); y.est = "no"; y.motivo = S.reason === "Otro" ? S.other.trim() : S.reason; upload(); return go("doneno"); }
+    if (a === "buscar") return buscar();
+    if (a === "otra") { S.adding = true; return render("add"); }
+    if (a === "agregar") return agregar();
+    if (a === "foto") return foto();
+    if (a === "limpiar") { S.photos = []; return render(); }
+    if (a === "subir") return subir();
+    if (a === "nueva") { S.done = false; return render("op"); }
     if (a === "why") { S.sheet = true; return render(); }
     if (a === "closewhy") { S.sheet = false; return render(); }
   });
   document.addEventListener("input", function (e) {
-    if (e.target.id === "op") { S.op = e.target.value; render("op"); }
-    if (e.target.id === "otro") { S.other = e.target.value; var b = document.querySelector('[data-act="guardarno"]'); if (b) b.disabled = !S.other.trim(); }
+    if (e.target.id === "op") { S.op = e.target.value; S.err = ""; }
+    if (e.target.id === "add") { S.add = e.target.value; S.addErr = ""; }
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter") return;
+    if (e.target.id === "op") { e.preventDefault(); buscar(); }
+    if (e.target.id === "add") { e.preventDefault(); agregar(); }
   });
   render();
 })();
