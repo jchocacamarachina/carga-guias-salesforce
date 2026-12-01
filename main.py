@@ -870,6 +870,12 @@ def index():
     return render_template("index.html")
 
 
+@app.route("/propuesta", methods=["GET"])
+def propuesta():
+    # Prototipo del rediseño con datos de ejemplo: no llama a Salesforce ni sube nada.
+    return render_template("propuesta.html")
+
+
 @app.route("/sw.js")
 def service_worker():
     # Servido en la raíz (no bajo /static/) para que el scope del Service Worker cubra toda la app

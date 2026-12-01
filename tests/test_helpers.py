@@ -353,3 +353,13 @@ def test_hora_foto_ec_toma_la_ultima_foto(app_mod):
 
 def test_hora_foto_ec_sin_hora_devuelve_none(app_mod):
     assert app_mod.hora_foto_ec(["IMG_1234.jpg", "", None]) is None
+
+
+# ---------- /propuesta ----------
+def test_propuesta_responde_sin_tocar_salesforce(client):
+    r = client.get("/propuesta")
+    assert r.status_code == 200
+    html = r.get_data(as_text=True)
+    assert "Propuesta con datos de ejemplo" in html
+    # El prototipo no debe llamar a las rutas reales de la app
+    assert "/start_upload" not in html and "/get_order_info" not in html
