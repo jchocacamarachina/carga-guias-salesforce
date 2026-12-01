@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="es" data-v="{{ v }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Guías de entrega · propuesta {{ v|upper }}</title>
+<link rel="icon" href="/static/img/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;700;800;900&family=Overpass+Mono:wght@500;600&family=IBM+Plex+Sans+Condensed:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&family=Archivo:wdth,wght@75..100,500..900&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Cuatro propuestas del rediseño de la app de entregas, con el mismo flujo de hoy (buscar OP, otras OP del mismo
+   cliente, fotos, subir, cola sin señal) más login de los 2 conductores. Cada propuesta cambia mundo y organización:
+   A señalización vial · pasos en una pantalla      B mapa de orientación · un paso por pantalla
+   C guía de remisión · la entrega es una etiqueta   D estándar de apps de reparto · pasos en una pantalla
+   Prototipo con datos de ejemplo: no envía nada. */
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+[hidden] { display: none !important; }
+svg.i { width: 22px; height: 22px; flex: none; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- Tokens por propuesta ---------- */
+html[data-v="a"] { --bg: #EDEFEE; --card: #FFFFFF; --card-2: #F2F4F3; --ink: #16191B; --soft: #4F575C; --rule: #CDD3D1;
+  --brand: #00694A; --brand-ink: #FFFFFF; --act: #FFC20E; --act-ink: #16191B; --ok: #00694A; --bad: #C21A1A; --bad-w: #FADCDA; --mark: #D9381E;
+  --f-head: 'Overpass', Arial, sans-serif; --f-body: 'Overpass', 'Segoe UI', Arial, sans-serif; --f-mono: 'Overpass Mono', Consolas, monospace; --r: 10px; }
+html[data-v="b"] { --bg: #FFFFFF; --card: #FFFFFF; --card-2: #F4F3EE; --ink: #111111; --soft: #55524A; --rule: #D9D5C8;
+  --brand: #111111; --brand-ink: #FFFFFF; --act: #A8189A; --act-ink: #FFFFFF; --ok: #2F7D32; --bad: #B3261E; --bad-w: #FBE3E0; --mark: #A8189A; --contour: #B86A2C; --open: #F7D04A;
+  --f-head: 'IBM Plex Sans Condensed', 'Arial Narrow', sans-serif; --f-body: 'IBM Plex Sans Condensed', 'Arial Narrow', sans-serif; --f-mono: 'IBM Plex Mono', Consolas, monospace; --r: 4px; }
+html[data-v="c"] { --bg: #D9DBDD; --card: #FFFFFF; --card-2: #F3F4F5; --ink: #0E0E0E; --soft: #4A4D50; --rule: #0E0E0E;
+  --brand: #0E0E0E; --brand-ink: #FFFFFF; --act: #0E0E0E; --act-ink: #FFFFFF; --ok: #1E6B3A; --bad: #C4161C; --bad-w: #F8DADB; --mark: #C4161C;
+  --f-head: 'Archivo', 'Arial Narrow', sans-serif; --f-body: 'Archivo', 'Segoe UI', Arial, sans-serif; --f-mono: 'IBM Plex Mono', Consolas, monospace; --r: 0px; }
+html[data-v="d"] { --bg: #F3F5F8; --card: #FFFFFF; --card-2: #F3F5F8; --ink: #111827; --soft: #4B5563; --rule: #E2E8F0;
+  --brand: #2563EB; --brand-ink: #FFFFFF; --act: #2563EB; --act-ink: #FFFFFF; --ok: #15803D; --bad: #DC2626; --bad-w: #FEE2E2; --mark: #2563EB;
+  --f-head: 'Inter', 'Segoe UI', Arial, sans-serif; --f-body: 'Inter', 'Segoe UI', Arial, sans-serif; --f-mono: ui-monospace, Consolas, monospace; --r: 14px; }
+html { color-scheme: light; }
+body { background: var(--bg); color: var(--ink); font: 400 16px/1.45 var(--f-body); font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 3px solid var(--mark); outline-offset: 2px; }
+::selection { background: var(--act); color: var(--act-ink); }
+
+/* ---------- Marco: teléfono al centro en escritorio ---------- */
+.stage { min-height: 100%; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; }
+.side { display: none; }
+@media (min-width: 980px) {
+  body { background: #E4E6E8; }
+  .stage { grid-template-columns: 320px 400px; justify-content: center; align-items: start; gap: 44px; padding: 36px 24px; }
+  .side { display: grid; gap: 14px; position: sticky; top: 36px; font-family: 'Inter', Arial, sans-serif; color: #1F2328; }
+  .stage .app { height: min(840px, calc(100vh - 72px)); border: 10px solid #1F2328; border-radius: 34px; overflow: hidden; box-shadow: 0 24px 60px rgba(20,24,28,.25); }
+  .strip { display: none; }
+}
+.side .k { font: 700 12px 'Inter', sans-serif; letter-spacing: .12em; text-transform: uppercase; color: #5B6470; }
+.side h1 { font: 800 30px/1.05 'Inter', sans-serif; margin: 0; letter-spacing: -.02em; }
+.side p { margin: 0; font-size: 15px; color: #3D444D; }
+.side ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 14.5px; color: #3D444D; }
+.side .nav { display: flex; flex-wrap: wrap; gap: 6px; }
+.side .nav a { font: 600 14px 'Inter', sans-serif; color: #1F2328; border: 1.5px solid #1F2328; border-radius: 8px; padding: 6px 12px; text-decoration: none; }
+.side .nav a[aria-current="page"] { background: #1F2328; color: #fff; }
+
+.app { position: relative; width: 100%; max-width: 400px; height: 100dvh; display: flex; flex-direction: column; background: var(--bg); overflow: hidden; }
+.strip { background: #1F2328; color: #fff; font: 600 12.5px 'Inter', sans-serif; padding: 6px 12px; padding-top: max(6px, env(safe-area-inset-top)); display: flex; justify-content: center; gap: 10px; }
+.strip a { color: #fff; }
+.body { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; padding: 14px 12px 18px; }
+.dock { padding: 10px 12px; padding-bottom: max(12px, env(safe-area-inset-bottom)); border-top: 1px solid var(--rule); background: var(--bg); display: grid; gap: 8px; }
+
+/* ---------- Piezas comunes ---------- */
+.btn { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 56px; border-radius: var(--r); border: 0; font: 700 17px var(--f-body); padding: 0 16px; width: 100%; }
+.btn.act { background: var(--act); color: var(--act-ink); }
+.btn.brand { background: var(--brand); color: var(--brand-ink); }
+.btn.line { background: transparent; border: 2px solid var(--ink); }
+.btn.text { background: none; min-height: 44px; font-size: 15px; text-decoration: underline; text-underline-offset: 4px; }
+.btn:disabled { opacity: .35; cursor: not-allowed; }
+.btn:active:not(:disabled) { transform: scale(.985); }
+.row2 { display: flex; gap: 8px; } .row2 > * { min-width: 0; }
+.opin { flex: 1; display: flex; align-items: center; background: #fff; border: 3px solid var(--ink); border-radius: var(--r); min-width: 0; }
+.opin span { font: 800 24px var(--f-head); padding: 0 4px 0 12px; color: var(--soft); }
+.opin input { flex: 1; width: 100%; min-width: 0; border: 0; background: transparent; font: 800 30px var(--f-head); padding: 9px 6px 7px; outline: none; }
+.opin:focus-within { border-color: var(--mark); }
+.sq { width: 64px; flex: none; padding: 0; }
+.msg { margin: 0; font-size: 14.5px; }
+.msg.bad { background: var(--bad-w); color: var(--bad); font-weight: 600; padding: 10px 12px; border-radius: var(--r); }
+.msg.soft { color: var(--soft); }
+.ops { display: flex; flex-wrap: wrap; gap: 6px; }
+.op { display: inline-flex; align-items: center; gap: 4px; font: 500 14px var(--f-mono); background: var(--card-2); padding: 5px 6px 5px 10px; border-radius: calc(var(--r) * .6); }
+.op button { border: 0; background: none; padding: 2px; display: grid; place-items: center; color: var(--soft); }
+.op button svg { width: 16px; height: 16px; }
+.link { border: 0; background: none; padding: 4px 0; font-weight: 700; font-size: 15px; text-decoration: underline; text-underline-offset: 4px; justify-self: start; text-align: left; }
+.shots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.shot { position: relative; aspect-ratio: 1; border-radius: var(--r); overflow: hidden; background: var(--card-2); }
+.shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.shot button { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border-radius: 50%; border: 0; background: rgba(0,0,0,.7); color: #fff; display: grid; place-items: center; }
+.shot button svg { width: 16px; height: 16px; }
+.qi { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--rule); font-size: 14.5px; }
+.qi:first-child { border-top: 0; }
+.qi .who { min-width: 0; } .qi .who b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qi .who small { color: var(--soft); font-family: var(--f-mono); font-size: 12px; }
+.qs { font-weight: 700; font-size: 13px; white-space: nowrap; } .qs.ok { color: var(--ok); } .qs.wait { color: var(--soft); }
+
+/* Login */
+.login { display: grid; gap: 14px; align-content: start; }
+.login h1 { font: 800 30px/1.05 var(--f-head); margin: 4px 0 0; }
+.people { display: grid; gap: 10px; }
+.person { display: grid; grid-template-columns: 52px 1fr; gap: 2px 12px; align-items: center; text-align: left; padding: 14px; background: var(--card); border: 2px solid var(--rule); border-radius: var(--r); }
+.person .av { grid-row: span 2; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: var(--brand); color: var(--brand-ink); font: 800 20px var(--f-head); }
+.person b { font-size: 18px; } .person small { color: var(--soft); font-size: 14px; }
+.pinrow { display: flex; justify-content: center; gap: 14px; margin: 6px 0; }
+.pinrow i { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--ink); }
+.pinrow i.on { background: var(--ink); }
+.pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.pad button { min-height: 60px; border: 0; border-radius: var(--r); background: var(--card); font: 700 24px var(--f-head); box-shadow: inset 0 0 0 1.5px var(--rule); }
+.pad button:active { background: var(--card-2); }
+
+/* Cabecera de la sesión */
+.hdr { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; background: var(--brand); color: var(--brand-ink); }
+.hdr .me { display: grid; line-height: 1.15; min-width: 0; }
+.hdr .me b { font: 800 18px var(--f-head); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hdr .me small { font-size: 13px; opacity: .85; }
+.hdr .tally { text-align: right; line-height: 1; }
+.hdr .tally b { display: block; font: 900 30px var(--f-head); }
+.hdr .tally small { font-size: 12px; opacity: .85; }
+.hdr .sync { width: 9px; height: 9px; border-radius: 50%; background: #8FE0B8; display: inline-block; margin-right: 5px; }
+.hdr .sync.busy { background: #FFD24A; }
+
+.done { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 28px; text-align: center; background: var(--ok); color: #fff; }
+.done .ring { width: 100px; height: 100px; border-radius: 50%; border: 6px solid #fff; display: grid; place-items: center; }
+.done .ring svg { width: 54px; height: 54px; stroke-width: 3; }
+.done h2 { font: 900 40px/1 var(--f-head); margin: 0; }
+.done p { margin: 0; font-size: 16.5px; max-width: 30ch; }
+.done .btn { background: #fff; color: #111; max-width: 300px; margin-top: 6px; }
+@media (prefers-reduced-motion: no-preference) { .done .ring { animation: pop .35s cubic-bezier(.34,1.56,.64,1); } @keyframes pop { from { transform: scale(.6); } } }
+
+/* ---------- A · señalización vial ---------- */
+html[data-v="a"] .hdr { margin: 8px 8px 0; border-radius: 10px; box-shadow: inset 0 0 0 3px var(--brand), inset 0 0 0 5px #fff; }
+html[data-v="a"] .card { background: var(--card); border-radius: 12px; padding: 16px; display: grid; gap: 12px; }
+html[data-v="a"] .card.off { opacity: .45; }
+html[data-v="a"] .step { display: flex; align-items: center; gap: 10px; }
+html[data-v="a"] .step b { font: 900 17px/1 var(--f-head); width: 30px; height: 36px; display: grid; place-items: end center; padding-bottom: 5px; background: #fff; border: 2px solid var(--ink); border-top: 9px solid var(--mark); border-radius: 6px 6px 2px 2px; flex: none; }
+html[data-v="a"] .step h2 { font: 800 19px/1 var(--f-head); text-transform: uppercase; letter-spacing: .03em; margin: 0; }
+html[data-v="a"] .step span { margin-left: auto; font-size: 13px; color: var(--soft); }
+html[data-v="a"] .btn.act { box-shadow: inset 0 0 0 2px var(--ink); }
+html[data-v="a"] .btn.brand { box-shadow: inset 0 0 0 2px var(--brand), inset 0 0 0 4px #fff; }
+html[data-v="a"] .client { border: 2px solid var(--ok); border-radius: 10px; padding: 12px; display: grid; gap: 10px; }
+html[data-v="a"] .client .nm { font-size: 19px; font-weight: 800; }
+html[data-v="a"] .login h1 { text-transform: uppercase; }
+
+/* ---------- B · mapa de orientación, un paso por pantalla ---------- */
+html[data-v="b"] .hdr { background: #fff; color: var(--ink); border-bottom: 1.5px solid var(--ink); }
+html[data-v="b"] .hdr .tally b { color: var(--act); }
+html[data-v="b"] .course { display: flex; align-items: center; padding: 14px 18px 4px; }
+html[data-v="b"] .course .c { width: 38px; height: 38px; border-radius: 50%; border: 3px solid var(--rule); display: grid; place-items: center; font: 700 16px var(--f-head); color: var(--soft); flex: none; background: #fff; }
+html[data-v="b"] .course .c.done { border-color: var(--act); color: var(--act); }
+html[data-v="b"] .course .c.now { border-color: var(--act); background: var(--act); color: #fff; }
+html[data-v="b"] .course .ln { flex: 1; height: 3px; background: var(--rule); }
+html[data-v="b"] .course .ln.done { background: var(--act); }
+html[data-v="b"] .course-l { display: flex; justify-content: space-between; padding: 4px 10px 0; font: 600 12.5px var(--f-head); color: var(--soft); text-transform: uppercase; letter-spacing: .06em; }
+html[data-v="b"] .leg { display: grid; gap: 14px; padding: 6px 6px; }
+html[data-v="b"] .leg h2 { font: 700 30px/1.05 var(--f-head); margin: 0; }
+html[data-v="b"] .leg h2 em { font-style: normal; color: var(--act); }
+html[data-v="b"] .client { border-left: 0; padding: 14px; background: var(--card-2); display: grid; gap: 10px; background-image: repeating-radial-gradient(circle at 110% -20%, transparent 0 14px, rgba(184,106,44,.18) 14px 15.5px); }
+html[data-v="b"] .client .nm { font: 700 22px var(--f-head); }
+html[data-v="b"] .summary { display: grid; gap: 0; border-top: 1.5px solid var(--ink); }
+html[data-v="b"] .summary div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--rule); font-size: 15px; }
+html[data-v="b"] .summary div span { color: var(--soft); }
+html[data-v="b"] .summary div b { text-align: right; }
+html[data-v="b"] .done { background: var(--act); }
+
+/* ---------- C · guía de remisión: la entrega es una etiqueta ---------- */
+html[data-v="c"] .hdr { background: var(--ink); }
+html[data-v="c"] .label { background: #fff; border: 3px solid var(--ink); display: grid; }
+html[data-v="c"] .lrow { border-top: 2px solid var(--ink); padding: 10px 12px; display: grid; gap: 8px; }
+html[data-v="c"] .lrow:first-child { border-top: 0; }
+html[data-v="c"] .lrow.off { opacity: .4; }
+html[data-v="c"] .lk { font: 800 11px var(--f-body); letter-spacing: .14em; text-transform: uppercase; display: flex; justify-content: space-between; }
+html[data-v="c"] .lk em { font-style: normal; color: var(--soft); letter-spacing: .04em; text-transform: none; font-weight: 600; }
+html[data-v="c"] .lhead { display: flex; justify-content: space-between; align-items: center; background: var(--ink); color: #fff; padding: 8px 12px; font: 800 15px var(--f-head); font-stretch: 85%; letter-spacing: .06em; text-transform: uppercase; }
+html[data-v="c"] .dest { font: 800 26px/1.05 var(--f-head); font-stretch: 80%; text-transform: uppercase; }
+html[data-v="c"] .bars { height: 46px; display: flex; gap: 0; align-items: stretch; }
+html[data-v="c"] .bars i { display: block; background: var(--ink); }
+html[data-v="c"] .bars span { display: block; }
+html[data-v="c"] .opbig { font: 600 15px var(--f-mono); letter-spacing: .12em; text-align: center; }
+html[data-v="c"] .opin { border-width: 2px; }
+html[data-v="c"] .stamp { justify-self: center; border: 4px solid var(--mark); color: var(--mark); font: 900 28px var(--f-head); font-stretch: 80%; padding: 4px 14px; transform: rotate(-8deg); letter-spacing: .08em; }
+html[data-v="c"] .done { background: #fff; color: var(--ink); }
+html[data-v="c"] .done .ring { border-color: var(--mark); color: var(--mark); border-radius: 0; transform: rotate(-8deg); }
+html[data-v="c"] .done .btn { background: var(--ink); color: #fff; }
+html[data-v="c"] .person .av { border-radius: 0; }
+
+/* ---------- D · estándar ---------- */
+html[data-v="d"] .hdr { background: #fff; color: var(--ink); border-bottom: 1px solid var(--rule); }
+html[data-v="d"] .hdr .tally b { color: var(--brand); }
+html[data-v="d"] .card { background: var(--card); border-radius: 16px; padding: 16px; display: grid; gap: 12px; box-shadow: 0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.08); }
+html[data-v="d"] .card.off { opacity: .5; }
+html[data-v="d"] .step { display: flex; align-items: center; gap: 10px; }
+html[data-v="d"] .step b { width: 28px; height: 28px; border-radius: 50%; background: #DBEAFE; color: var(--brand); display: grid; place-items: center; font: 700 14px var(--f-head); }
+html[data-v="d"] .step h2 { font: 700 17px var(--f-head); margin: 0; }
+html[data-v="d"] .step span { margin-left: auto; font-size: 13px; color: var(--soft); }
+html[data-v="d"] .opin { border-width: 1.5px; border-color: #CBD5E1; }
+html[data-v="d"] .opin input, html[data-v="d"] .opin span { font-weight: 700; }
+html[data-v="d"] .client { background: #F0FDF4; border-radius: 12px; padding: 12px; display: grid; gap: 10px; }
+html[data-v="d"] .client .nm { font-size: 18px; font-weight: 700; }
+html[data-v="d"] .btn.line { border: 1.5px solid #CBD5E1; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <aside class="side" id="side"></aside>
+  <div class="app" id="app">
+    <div class="strip"><span id="stripName"></span><a href="/propuesta">Ver las 4</a></div>
+    <div id="root" style="display:contents"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var V = document.documentElement.getAttribute("data-v");
+  var INFO = {
+    a: { k: "Propuesta A · asignada por el sorteo", t: "Señalización vial", p: "La carretera como lenguaje: letrero verde de ruta, amarillo para lo que se toca, hito de kilómetro en cada paso y la letra de los letreros (Overpass). Todo en una pantalla.", l: ["Todo el flujo a la vista, de arriba abajo", "Amarillo solo en lo que hay que tocar", "Riesgo: muchas cosas a la vez en pantallas chicas"] },
+    b: { k: "Propuesta B · retador del catálogo", t: "Mapa de orientación", p: "Un paso por pantalla, como los controles de una carrera de orientación: el tramo activo va en un solo color (púrpura) y lo demás se apaga. Al final, un resumen antes de confirmar.", l: ["Una sola decisión por pantalla", "Resumen de quién, qué OP y cuántas fotos antes de subir", "Riesgo: un toque más (Siguiente) por paso"] },
+    c: { k: "Propuesta C · la que elegiría Impeccable", t: "Guía de remisión", p: "La entrega es la etiqueta que acompaña el paquete: se llena de arriba abajo (destinatario, órdenes con su código de barras, fotos, quién entrega) y al subir queda sellada.", l: ["Se entiende sin explicación: es el papel que ya conocen", "El código de barras confirma la OP de un vistazo", "Riesgo: estética de papel; hay que cuidar que no parezca un formulario"] },
+    d: { k: "Propuesta D · estándar de la categoría", t: "App de reparto convencional", p: "Lo que se espera de una app de reparto moderna: tarjetas blancas, un solo azul, letra Inter, esquinas redondeadas. Sin riesgo de estilo, ejecutado limpio.", l: ["Familiar desde el primer uso", "Mismo flujo, mejor jerarquía", "Riesgo: no se distingue de cualquier otra app"] }
+  }[V];
+  document.getElementById("stripName").textContent = "Propuesta " + V.toUpperCase() + " · " + INFO.t + " · datos de ejemplo";
+  document.getElementById("side").innerHTML = '<span class="k">' + INFO.k + "</span><h1>" + INFO.t + "</h1><p>" + INFO.p + "</p><ul>" + INFO.l.map(function (x) { return "<li>" + x + "</li>"; }).join("") + '</ul><p style="font-size:13px;color:#5B6470">Igual en las 4: login de los 2 conductores con PIN, buscar por OP, varias OP del mismo cliente, fotos que se guardan sin señal y cada entrega registrada con quién y en qué camión. Datos de ejemplo: no envía nada. Prueba la OP 14699 y agrega la 14701.</p><nav class="nav">' +
+    ["a", "b", "c", "d"].map(function (x) { return '<a href="/propuesta/' + x + '"' + (x === V ? ' aria-current="page"' : "") + ">" + x.toUpperCase() + "</a>"; }).join("") + '<a href="/propuesta">Comparar</a></nav>';
+
+  var IC = {
+    cam: '<svg class="i" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+    check: '<svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+    x: '<svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    up: '<svg class="i" viewBox="0 0 24 24"><path d="M12 16V5M7 10l5-5 5 5M5 19h14"/></svg>',
+    search: '<svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg>',
+    back: '<svg class="i" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>',
+    del: '<svg class="i" viewBox="0 0 24 24"><path d="M20 6H9l-5 6 5 6h11zM12 9l6 6M18 9l-6 6"/></svg>'
+  };
+  var PEOPLE = [{ id: 1, n: "Conductor 1", ini: "C1", truck: "Camión de 40 m³" }, { id: 2, n: "Conductor 2", ini: "C2", truck: "Camión de 10 m³" }];
+  var DB = { "14720": "Carlos Mendoza", "14699": "Distribuidora Rocío", "14701": "Distribuidora Rocío", "14705": "Distribuidora Rocío", "14688": "Ferretería El Tornillo", "14690": "Ferretería El Tornillo", "14715": "Patricia Villacís" };
+  var S = { stage: "who", me: null, pin: "", pinErr: false, step: 1, op: "", ops: [], client: null, err: "", adding: false, add: "", addErr: "", photos: [], queue: [], done: false, count: 0 };
+  var $root = document.getElementById("root");
+
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function num(v) { return String(v || "").replace(/\D/g, "").replace(/^0+/, ""); }
+  function opL(n) { return "OP-" + String(n).padStart(7, "0"); }
+  function pend() { return S.queue.filter(function (q) { return q.st !== "ok"; }).length; }
+
+  /* ----- Login ----- */
+  function vWho() {
+    return '<div class="body"><div class="login"><h1>¿Quién entrega hoy?</h1><p class="msg soft">Se elige una vez; el teléfono lo recuerda.</p><div class="people">' +
+      PEOPLE.map(function (p) { return '<button class="person" data-who="' + p.id + '"><span class="av">' + p.ini + "</span><b>" + p.n + "</b><small>" + p.truck + "</small></button>"; }).join("") + "</div></div></div>";
+  }
+  function vPin() {
+    var p = S.me, dots = "";
+    for (var i = 0; i < 4; i++) dots += '<i class="' + (i < S.pin.length ? "on" : "") + '"></i>';
+    var keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "back", "0", "ok"].map(function (k) {
+      if (k === "back") return '<button data-key="back" aria-label="Borrar">' + IC.del + "</button>";
+      if (k === "ok") return '<button data-key="ok" aria-label="Entrar"' + (S.pin.length === 4 ? "" : " disabled") + ">" + IC.check + "</button>";
+      return '<button data-key="' + k + '">' + k + "</button>";
+    }).join("");
+    return '<div class="body"><div class="login"><button class="link" data-act="who">' + "← Cambiar" + "</button><h1>Hola, " + esc(p.n) + '</h1><p class="msg soft">Escribe tu PIN de 4 números. En este ejemplo sirve cualquiera.</p><div class="pinrow">' + dots + '</div><div class="pad">' + keys + "</div></div></div>";
+  }
+  /* ----- Cabecera de la sesión ----- */
+  function hdr() {
+    var pe = pend();
+    return '<div class="hdr"><div class="me"><b>' + esc(S.me.n) + "</b><small>" + esc(S.me.truck) + ' · <button class="link" style="color:inherit;font-size:13px;padding:0" data-act="salir">cambiar</button></small></div><div class="tally"><b>' + S.count + "</b><small><span class=\"sync" + (pe ? " busy" : "") + '"></span>' + (pe ? pe + " por subir" : "hoy · todo subido") + "</small></div></div>";
+  }
+
+  /* ----- Piezas del flujo ----- */
+  function opField(id, ph, act) {
+    return '<div class="row2"><label class="opin"><span>OP-</span><input id="' + id + '" inputmode="numeric" autocomplete="off" placeholder="' + ph + '" value="' + esc(id === "op" ? S.op : S.add) + '" aria-label="Número de la orden"></label><button class="btn act sq" data-act="' + act + '" aria-label="Buscar">' + (act === "buscar" ? IC.search : IC.check) + "</button></div>";
+  }
+  function opsChips() { return '<div class="ops">' + S.ops.map(function (o) { return '<span class="op">' + opL(o) + '<button data-rmop="' + o + '" aria-label="Quitar ' + opL(o) + '">' + IC.x + "</button></span>"; }).join("") + "</div>"; }
+  function addOther() {
+    if (S.adding) return opField("add", "14701", "agregar") + (S.addErr ? '<p class="msg bad">' + esc(S.addErr) + "</p>" : "");
+    return '<button class="link" data-act="otra">+ Otra OP del mismo cliente</button>';
+  }
+  function shots() { return S.photos.length ? '<div class="shots">' + S.photos.map(function (p, i) { return '<div class="shot"><img src="' + p + '" alt="Foto ' + (i + 1) + '"><button data-del="' + i + '" aria-label="Quitar foto ' + (i + 1) + '">' + IC.x + "</button></div>"; }).join("") + "</div>" : ""; }
+  function queue() {
+    if (!S.queue.length) return "";
+    return S.queue.slice().reverse().map(function (q) {
+      return '<div class="qi"><div class="who"><b>' + esc(q.client) + "</b><small>" + q.ops.map(opL).join(" · ") + " · " + q.n + (q.n === 1 ? " foto" : " fotos") + " · " + q.hora + "</small></div>" + (q.st === "ok" ? '<span class="qs ok">Subido ✓</span>' : '<span class="qs wait">Guardado, sube solo</span>') + "</div>";
+    }).join("");
+  }
+  function upBtn(label) { return '<button class="btn brand" data-act="subir"' + (S.client && S.photos.length ? "" : " disabled") + ">" + IC.up + (label || (S.photos.length ? "Subir " + S.photos.length + (S.photos.length === 1 ? " foto" : " fotos") : "Subir fotos")) + "</button>"; }
+
+  /* ----- A y D: pasos en una pantalla ----- */
+  function vPasos() {
+    var h = hdr() + '<div class="body"><section class="card"><div class="step"><b>1</b><h2>Orden</h2></div>';
+    if (!S.client) h += opField("op", "14720", "buscar") + (S.err ? '<p class="msg bad">' + esc(S.err) + "</p>" : '<p class="msg soft">Escribe solo los números de la orden.</p>');
+    else h += '<div class="client"><div class="nm">' + esc(S.client) + "</div>" + opsChips() + addOther() + "</div>";
+    h += '</section><section class="card' + (S.client ? "" : " off") + '"><div class="step"><b>2</b><h2>Fotos</h2>' + (S.photos.length ? "<span>" + S.photos.length + (S.photos.length === 1 ? " foto" : " fotos") + "</span>" : "") + "</div>" + shots() +
+      '<button class="btn act" data-act="foto"' + (S.client ? "" : " disabled") + ">" + IC.cam + (S.photos.length ? "Otra foto" : "Tomar foto") + "</button>" +
+      '<p class="msg soft">' + (S.client ? "Cada foto queda guardada en el teléfono al instante, aunque no haya señal." : "Primero busca la orden.") + "</p></section>";
+    if (S.queue.length) h += '<section class="card"><div class="step"><b>3</b><h2>Envíos de hoy</h2></div><div>' + queue() + "</div></section>";
+    return h + '</div><div class="dock">' + upBtn() + "</div>";
+  }
+
+  /* ----- B: un paso por pantalla ----- */
+  function vAsistente() {
+    var st = S.step, names = ["Orden", "Fotos", "Confirmar"], c = '<div class="course">';
+    for (var i = 1; i <= 3; i++) { c += '<span class="c ' + (i < st ? "done" : i === st ? "now" : "") + '">' + i + "</span>"; if (i < 3) c += '<span class="ln ' + (i < st ? "done" : "") + '"></span>'; }
+    c += '</div><div class="course-l">' + names.map(function (n) { return "<span>" + n + "</span>"; }).join("") + "</div>";
+    var h = hdr() + c + '<div class="body"><div class="leg">', dock = "";
+    if (st === 1) {
+      if (!S.client) { h += "<h2>¿Qué <em>orden</em> entregas?</h2>" + opField("op", "14720", "buscar") + (S.err ? '<p class="msg bad">' + esc(S.err) + "</p>" : '<p class="msg soft">Escribe solo los números de la orden.</p>'); }
+      else { h += "<h2>Entregas a</h2><div class=\"client\"><div class=\"nm\">" + esc(S.client) + "</div>" + opsChips() + addOther() + "</div>"; }
+      dock = '<button class="btn act" data-act="next"' + (S.client ? "" : " disabled") + ">Siguiente: fotos</button>";
+    } else if (st === 2) {
+      h += "<h2>Toma las <em>fotos</em></h2>" + shots() + '<button class="btn line" data-act="foto">' + IC.cam + (S.photos.length ? "Otra foto" : "Tomar foto") + '</button><p class="msg soft">Se guardan en el teléfono al instante, aunque no haya señal.</p>';
+      dock = '<button class="btn act" data-act="next"' + (S.photos.length ? "" : " disabled") + '>Siguiente: confirmar</button><button class="btn text" data-act="prev">Volver a la orden</button>';
+    } else {
+      h += '<h2>Revisa y <em>confirma</em></h2><div class="summary"><div><span>Cliente</span><b>' + esc(S.client) + "</b></div><div><span>Órdenes</span><b>" + S.ops.map(opL).join("<br>") + "</b></div><div><span>Fotos</span><b>" + S.photos.length + "</b></div><div><span>Entrega</span><b>" + esc(S.me.n) + "<br>" + esc(S.me.truck) + "</b></div></div>" + shots();
+      dock = upBtn("Confirmar y subir") + '<button class="btn text" data-act="prev">Volver a las fotos</button>';
+    }
+    if (S.queue.length && st === 1) h += '<div style="margin-top:6px"><p class="msg soft" style="font-weight:600">Envíos de hoy</p>' + queue() + "</div>";
+    return h + '</div></div><div class="dock">' + dock + "</div>";
+  }
+
+  /* ----- C: la entrega es una etiqueta ----- */
+  function bars(n) {
+    var s = String(n).padStart(7, "0"), out = "", w = [1, 3, 1, 2, 4, 1, 2, 3, 1, 2];
+    for (var i = 0; i < s.length; i++) { var d = +s[i]; out += '<i style="width:' + w[d] + 'px"></i><span style="width:' + w[(d + 3) % 10] + 'px"></span><i style="width:' + w[(d + 6) % 10] + 'px"></i><span style="width:' + (1 + d % 3) + 'px"></span>'; }
+    return '<div class="bars" aria-hidden="true">' + out + "</div>";
+  }
+  function vEtiqueta() {
+    var on = !!S.client;
+    var h = hdr() + '<div class="body"><div class="label"><div class="lhead"><span>Guía de entrega</span><span>' + new Date().toLocaleDateString("es-EC") + "</span></div>";
+    h += '<div class="lrow"><div class="lk">Orden<em>' + (on ? S.ops.length + (S.ops.length === 1 ? " orden" : " órdenes") : "") + "</em></div>";
+    if (!on) h += opField("op", "14720", "buscar") + (S.err ? '<p class="msg bad">' + esc(S.err) + "</p>" : "");
+    else h += bars(S.ops[0]) + '<div class="opbig">' + S.ops.map(opL).join("  ·  ") + "</div>" + opsChips() + addOther();
+    h += '</div><div class="lrow' + (on ? "" : " off") + '"><div class="lk">Destinatario</div><div class="dest">' + (on ? esc(S.client) : "—") + "</div></div>";
+    h += '<div class="lrow' + (on ? "" : " off") + '"><div class="lk">Fotos de la entrega<em>' + (S.photos.length ? S.photos.length + (S.photos.length === 1 ? " foto" : " fotos") : "") + "</em></div>" + shots() + '<button class="btn line" data-act="foto"' + (on ? "" : " disabled") + ">" + IC.cam + (S.photos.length ? "Otra foto" : "Tomar foto") + "</button></div>";
+    h += '<div class="lrow"><div class="lk">Entrega</div><div style="font-weight:700">' + esc(S.me.n) + " · " + esc(S.me.truck) + "</div></div></div>";
+    if (S.queue.length) h += '<div class="label"><div class="lhead"><span>Copias de hoy</span><span>' + S.queue.length + "</span></div><div class=\"lrow\">" + queue() + "</div></div>";
+    return h + '</div><div class="dock">' + upBtn(S.photos.length ? "Sellar y subir " + S.photos.length + (S.photos.length === 1 ? " foto" : " fotos") : "Sellar y subir") + "</div>";
+  }
+
+  function vDone() {
+    var q = S.queue[S.queue.length - 1];
+    var t = V === "c" ? '<div class="stamp">ENTREGADO</div>' : '<div class="ring">' + IC.check + "</div><h2>Entregado</h2>";
+    return '<div class="done" role="status">' + t + "<p>" + esc(q.client) + " · " + q.n + (q.n === 1 ? " foto" : " fotos") + ".<br>Registrado a nombre de " + esc(S.me.n) + ". Se sube solo, aunque no haya señal.</p><p style=\"font-weight:700\">Llevas " + S.count + (S.count === 1 ? " entrega" : " entregas") + ' hoy.</p><button class="btn" data-act="nueva">Siguiente entrega</button></div>';
+  }
+
+  function render(focus) {
+    var h = S.stage === "who" ? vWho() : S.stage === "pin" ? vPin() : V === "b" ? vAsistente() : V === "c" ? vEtiqueta() : vPasos();
+    if (S.done) h += vDone();
+    $root.innerHTML = h;
+    if (focus) { var el = document.getElementById(focus); if (el) { el.focus(); var l = el.value.length; try { el.setSelectionRange(l, l); } catch (e) {} } }
+  }
+
+  function buscar() {
+    var n = num(S.op);
+    if (!n) { S.err = "Escribe el número de la orden."; return render("op"); }
+    if (!DB[n]) { S.err = "No existe la orden " + opL(n) + ". Revisa el número."; return render("op"); }
+    S.err = ""; S.client = DB[n]; S.ops = [n]; render();
+  }
+  function agregar() {
+    var n = num(S.add);
+    if (!n) { S.addErr = "Escribe el número de la orden."; return render("add"); }
+    if (S.ops.indexOf(n) >= 0) { S.addErr = "Esa orden ya está agregada."; return render("add"); }
+    if (!DB[n]) { S.addErr = "No existe la orden " + opL(n) + "."; return render("add"); }
+    if (DB[n] !== S.client) { S.addErr = opL(n) + " es de " + DB[n] + ", no de " + S.client + "."; return render("add"); }
+    S.ops.push(n); S.add = ""; S.addErr = ""; S.adding = false; render();
+  }
+  function foto() {
+    var inp = document.createElement("input");
+    inp.type = "file"; inp.accept = "image/*"; inp.capture = "environment"; inp.style.cssText = "position:fixed;left:-999px;opacity:0";
+    document.body.appendChild(inp);
+    inp.addEventListener("change", function () { var f = inp.files && inp.files[0]; inp.remove(); if (f && /^image\//.test(f.type)) { S.photos.push(URL.createObjectURL(f)); render(); } });
+    inp.click();
+  }
+  function subir() {
+    var d = new Date(), q = { client: S.client, ops: S.ops.slice(), n: S.photos.length, st: "wait", hora: String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0") };
+    S.queue.push(q); S.count++; S.done = true;
+    S.op = ""; S.ops = []; S.client = null; S.photos = []; S.adding = false; S.step = 1;
+    render();
+    setTimeout(function () { q.st = "ok"; if (!S.done) render(); }, 4000);
+  }
+
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest("[data-act],[data-del],[data-rmop],[data-who],[data-key]"); if (!t || t.disabled) return;
+    if (t.dataset.who) { S.me = PEOPLE.filter(function (p) { return p.id === +t.dataset.who; })[0]; S.pin = ""; S.stage = "pin"; return render(); }
+    if (t.dataset.key) {
+      var k = t.dataset.key;
+      if (k === "back") S.pin = S.pin.slice(0, -1);
+      else if (k === "ok") { if (S.pin.length === 4) S.stage = "app"; return render("op"); }
+      else if (S.pin.length < 4) S.pin += k;
+      return render();
+    }
+    if (t.dataset.del) { S.photos.splice(+t.dataset.del, 1); return render(); }
+    if (t.dataset.rmop) { S.ops = S.ops.filter(function (o) { return o !== t.dataset.rmop; }); if (!S.ops.length) { S.client = null; S.photos = []; S.step = 1; } return render(S.client ? null : "op"); }
+    var a = t.dataset.act;
+    if (a === "who") { S.stage = "who"; return render(); }
+    if (a === "salir") { S.stage = "who"; S.me = null; S.pin = ""; return render(); }
+    if (a === "buscar") return buscar();
+    if (a === "otra") { S.adding = true; return render("add"); }
+    if (a === "agregar") return agregar();
+    if (a === "foto") return foto();
+    if (a === "subir") return subir();
+    if (a === "next") { S.step++; return render(); }
+    if (a === "prev") { S.step--; return render(); }
+    if (a === "nueva") { S.done = false; return render("op"); }
+  });
+  document.addEventListener("input", function (e) {
+    if (e.target.id === "op") { S.op = e.target.value; S.err = ""; }
+    if (e.target.id === "add") { S.add = e.target.value; S.addErr = ""; }
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter") return;
+    if (e.target.id === "op") { e.preventDefault(); buscar(); }
+    if (e.target.id === "add") { e.preventDefault(); agregar(); }
+  });
+  render();
+})();
+</script>
+</body>
+</html>

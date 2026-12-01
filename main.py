@@ -872,8 +872,15 @@ def index():
 
 @app.route("/propuesta", methods=["GET"])
 def propuesta():
-    # Prototipo del rediseño con datos de ejemplo: no llama a Salesforce ni sube nada.
+    # Prototipos del rediseño con datos de ejemplo: no llaman a Salesforce ni suben nada.
     return render_template("propuesta.html")
+
+
+@app.route("/propuesta/<variante>", methods=["GET"])
+def propuesta_variante(variante):
+    if variante not in ("a", "b", "c", "d"):
+        abort(404)
+    return render_template("propuesta_app.html", v=variante)
 
 
 @app.route("/sw.js")

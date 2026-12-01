@@ -360,6 +360,12 @@ def test_propuesta_responde_sin_tocar_salesforce(client):
     r = client.get("/propuesta")
     assert r.status_code == 200
     html = r.get_data(as_text=True)
-    assert "Propuesta con datos de ejemplo" in html
-    # El prototipo no debe llamar a las rutas reales de la app
-    assert "/start_upload" not in html and "/get_order_info" not in html
+    assert "4 propuestas" in html
+    for v in "abcd":
+        rv = client.get(f"/propuesta/{v}")
+        assert rv.status_code == 200
+        page = rv.get_data(as_text=True)
+        assert f'data-v="{v}"' in page
+        # Los prototipos no deben llamar a las rutas reales de la app
+        assert "/start_upload" not in page and "/get_order_info" not in page
+    assert client.get("/propuesta/z").status_code == 404
