@@ -80,7 +80,7 @@ body { background: var(--bg); color: var(--ink); font: 400 16px/1.45 var(--f-bod
 .msg.bad { background: var(--bad-w); color: var(--bad); font-weight: 600; padding: 10px 12px; border-radius: var(--r); }
 .msg.soft { color: var(--soft); }
 .ops { display: flex; flex-wrap: wrap; gap: 6px; }
-.op { display: inline-flex; align-items: center; gap: 4px; font: 500 14px var(--f-mono); background: var(--card-2); padding: 5px 6px 5px 10px; border-radius: calc(var(--r) * .6); }
+.op { display: inline-flex; align-items: center; gap: 4px; font: 500 14px var(--f-mono); background: var(--card-2); padding: 7px 8px 7px 12px; border-radius: calc(var(--r) * .6); }
 .op button { border: 0; background: none; padding: 2px; display: grid; place-items: center; color: var(--soft); }
 .op button svg { width: 16px; height: 16px; }
 .link { border: 0; background: none; padding: 4px 0; font-weight: 700; font-size: 15px; text-decoration: underline; text-underline-offset: 4px; justify-self: start; text-align: left; }
@@ -217,10 +217,10 @@ html[data-v="d"] .btn.line { border: 1.5px solid #CBD5E1; }
     a: { k: "Propuesta A · asignada por el sorteo", t: "Señalización vial", p: "La carretera como lenguaje: letrero verde de ruta, amarillo para lo que se toca, hito de kilómetro en cada paso y la letra de los letreros (Overpass). Todo en una pantalla.", l: ["Todo el flujo a la vista, de arriba abajo", "Amarillo solo en lo que hay que tocar", "Riesgo: muchas cosas a la vez en pantallas chicas"] },
     b: { k: "Propuesta B · retador del catálogo", t: "Mapa de orientación", p: "Un paso por pantalla, como los controles de una carrera de orientación: el tramo activo va en un solo color (púrpura) y lo demás se apaga. Al final, un resumen antes de confirmar.", l: ["Una sola decisión por pantalla", "Resumen de quién, qué OP y cuántas fotos antes de subir", "Riesgo: un toque más (Siguiente) por paso"] },
     c: { k: "Propuesta C · la que elegiría Impeccable", t: "Guía de remisión", p: "La entrega es la etiqueta que acompaña el paquete: se llena de arriba abajo (destinatario, órdenes con su código de barras, fotos, quién entrega) y al subir queda sellada.", l: ["Se entiende sin explicación: es el papel que ya conocen", "El código de barras confirma la OP de un vistazo", "Riesgo: estética de papel; hay que cuidar que no parezca un formulario"] },
-    d: { k: "Propuesta D · estándar de la categoría", t: "App de reparto convencional", p: "Lo que se espera de una app de reparto moderna: tarjetas blancas, un solo azul, letra Inter, esquinas redondeadas. Sin riesgo de estilo, ejecutado limpio.", l: ["Familiar desde el primer uso", "Mismo flujo, mejor jerarquía", "Riesgo: no se distingue de cualquier otra app"] }
+    d: { k: "Propuesta D · elegida", t: "App de reparto convencional", p: "Lo que se espera de una app de reparto moderna: tarjetas blancas, un solo azul, letra Inter, esquinas redondeadas. Sin riesgo de estilo, ejecutado limpio.", l: ["Familiar desde el primer uso", "Mismo flujo, mejor jerarquía", "Riesgo: no se distingue de cualquier otra app"] }
   }[V];
   document.getElementById("stripName").textContent = "Propuesta " + V.toUpperCase() + " · " + INFO.t + " · datos de ejemplo";
-  document.getElementById("side").innerHTML = '<span class="k">' + INFO.k + "</span><h1>" + INFO.t + "</h1><p>" + INFO.p + "</p><ul>" + INFO.l.map(function (x) { return "<li>" + x + "</li>"; }).join("") + '</ul><p style="font-size:13px;color:#5B6470">Igual en las 4: login de los 2 conductores con PIN, buscar por OP, varias OP del mismo cliente, fotos que se guardan sin señal y cada entrega registrada con quién y en qué camión. Datos de ejemplo: no envía nada. Prueba la OP 14699 y agrega la 14701.</p><nav class="nav">' +
+  document.getElementById("side").innerHTML = '<span class="k">' + INFO.k + "</span><h1>" + INFO.t + "</h1><p>" + INFO.p + "</p><ul>" + INFO.l.map(function (x) { return "<li>" + x + "</li>"; }).join("") + '</ul><p style="font-size:13px;color:#5B6470">Igual en las 4: inicio de sesión de César y Darwin con PIN, buscar por OP, varias OP del mismo cliente, fotos que se guardan sin señal y cada entrega registrada a nombre de quien la hizo. Datos de ejemplo: no envía nada. Prueba la OP 14699 y agrega la 14701.</p><nav class="nav">' +
     ["a", "b", "c", "d"].map(function (x) { return '<a href="/propuesta/' + x + '"' + (x === V ? ' aria-current="page"' : "") + ">" + x.toUpperCase() + "</a>"; }).join("") + '<a href="/propuesta">Comparar</a></nav>';
 
   var IC = {
@@ -232,7 +232,7 @@ html[data-v="d"] .btn.line { border: 1.5px solid #CBD5E1; }
     back: '<svg class="i" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>',
     del: '<svg class="i" viewBox="0 0 24 24"><path d="M20 6H9l-5 6 5 6h11zM12 9l6 6M18 9l-6 6"/></svg>'
   };
-  var PEOPLE = [{ id: 1, n: "Conductor 1", ini: "C1", truck: "Camión de 40 m³" }, { id: 2, n: "Conductor 2", ini: "C2", truck: "Camión de 10 m³" }];
+  var PEOPLE = [{ id: 1, n: "César", ini: "C" }, { id: 2, n: "Darwin", ini: "D" }];
   var DB = { "14720": "Carlos Mendoza", "14699": "Distribuidora Rocío", "14701": "Distribuidora Rocío", "14705": "Distribuidora Rocío", "14688": "Ferretería El Tornillo", "14690": "Ferretería El Tornillo", "14715": "Patricia Villacís" };
   var S = { stage: "who", me: null, pin: "", pinErr: false, step: 1, op: "", ops: [], client: null, err: "", adding: false, add: "", addErr: "", photos: [], queue: [], done: false, count: 0 };
   var $root = document.getElementById("root");
@@ -244,8 +244,8 @@ html[data-v="d"] .btn.line { border: 1.5px solid #CBD5E1; }
 
   /* ----- Login ----- */
   function vWho() {
-    return '<div class="body"><div class="login"><h1>¿Quién entrega hoy?</h1><p class="msg soft">Se elige una vez; el teléfono lo recuerda.</p><div class="people">' +
-      PEOPLE.map(function (p) { return '<button class="person" data-who="' + p.id + '"><span class="av">' + p.ini + "</span><b>" + p.n + "</b><small>" + p.truck + "</small></button>"; }).join("") + "</div></div></div>";
+    return '<div class="body"><div class="login"><h1>Inicia sesión</h1><p class="msg soft">Transporte propio. Entras una vez y el teléfono te recuerda.</p><div class="people">' +
+      PEOPLE.map(function (p) { return '<button class="person" data-who="' + p.id + '"><span class="av">' + p.ini + "</span><b>" + p.n + "</b><small>Transporte propio</small></button>"; }).join("") + "</div></div></div>";
   }
   function vPin() {
     var p = S.me, dots = "";
@@ -260,7 +260,7 @@ html[data-v="d"] .btn.line { border: 1.5px solid #CBD5E1; }
   /* ----- Cabecera de la sesión ----- */
   function hdr() {
     var pe = pend();
-    return '<div class="hdr"><div class="me"><b>' + esc(S.me.n) + "</b><small>" + esc(S.me.truck) + ' · <button class="link" style="color:inherit;font-size:13px;padding:0" data-act="salir">cambiar</button></small></div><div class="tally"><b>' + S.count + "</b><small><span class=\"sync" + (pe ? " busy" : "") + '"></span>' + (pe ? pe + " por subir" : "hoy · todo subido") + "</small></div></div>";
+    return '<div class="hdr"><div class="me"><b>' + esc(S.me.n) + "</b><small>Transporte propio · " + '<button class="link" style="color:inherit;font-size:13px;padding:0" data-act="salir">cerrar sesión</button></small></div><div class="tally"><b>' + S.count + "</b><small><span class=\"sync" + (pe ? " busy" : "") + '"></span>' + (pe ? pe + " por subir" : "hoy · todo subido") + "</small></div></div>";
   }
 
   /* ----- Piezas del flujo ----- */
@@ -307,7 +307,7 @@ html[data-v="d"] .btn.line { border: 1.5px solid #CBD5E1; }
       h += "<h2>Toma las <em>fotos</em></h2>" + shots() + '<button class="btn line" data-act="foto">' + IC.cam + (S.photos.length ? "Otra foto" : "Tomar foto") + '</button><p class="msg soft">Se guardan en el teléfono al instante, aunque no haya señal.</p>';
       dock = '<button class="btn act" data-act="next"' + (S.photos.length ? "" : " disabled") + '>Siguiente: confirmar</button><button class="btn text" data-act="prev">Volver a la orden</button>';
     } else {
-      h += '<h2>Revisa y <em>confirma</em></h2><div class="summary"><div><span>Cliente</span><b>' + esc(S.client) + "</b></div><div><span>Órdenes</span><b>" + S.ops.map(opL).join("<br>") + "</b></div><div><span>Fotos</span><b>" + S.photos.length + "</b></div><div><span>Entrega</span><b>" + esc(S.me.n) + "<br>" + esc(S.me.truck) + "</b></div></div>" + shots();
+      h += '<h2>Revisa y <em>confirma</em></h2><div class="summary"><div><span>Cliente</span><b>' + esc(S.client) + "</b></div><div><span>Órdenes</span><b>" + S.ops.map(opL).join("<br>") + "</b></div><div><span>Fotos</span><b>" + S.photos.length + "</b></div><div><span>Entrega</span><b>" + esc(S.me.n) + "</b></div></div>" + shots();
       dock = upBtn("Confirmar y subir") + '<button class="btn text" data-act="prev">Volver a las fotos</button>';
     }
     if (S.queue.length && st === 1) h += '<div style="margin-top:6px"><p class="msg soft" style="font-weight:600">Envíos de hoy</p>' + queue() + "</div>";
@@ -328,7 +328,7 @@ html[data-v="d"] .btn.line { border: 1.5px solid #CBD5E1; }
     else h += bars(S.ops[0]) + '<div class="opbig">' + S.ops.map(opL).join("  ·  ") + "</div>" + opsChips() + addOther();
     h += '</div><div class="lrow' + (on ? "" : " off") + '"><div class="lk">Destinatario</div><div class="dest">' + (on ? esc(S.client) : "—") + "</div></div>";
     h += '<div class="lrow' + (on ? "" : " off") + '"><div class="lk">Fotos de la entrega<em>' + (S.photos.length ? S.photos.length + (S.photos.length === 1 ? " foto" : " fotos") : "") + "</em></div>" + shots() + '<button class="btn line" data-act="foto"' + (on ? "" : " disabled") + ">" + IC.cam + (S.photos.length ? "Otra foto" : "Tomar foto") + "</button></div>";
-    h += '<div class="lrow"><div class="lk">Entrega</div><div style="font-weight:700">' + esc(S.me.n) + " · " + esc(S.me.truck) + "</div></div></div>";
+    h += '<div class="lrow"><div class="lk">Entrega</div><div style="font-weight:700">' + esc(S.me.n) + " · Transporte propio</div></div></div>";
     if (S.queue.length) h += '<div class="label"><div class="lhead"><span>Copias de hoy</span><span>' + S.queue.length + "</span></div><div class=\"lrow\">" + queue() + "</div></div>";
     return h + '</div><div class="dock">' + upBtn(S.photos.length ? "Sellar y subir " + S.photos.length + (S.photos.length === 1 ? " foto" : " fotos") : "Sellar y subir") + "</div>";
   }
