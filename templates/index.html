@@ -230,6 +230,7 @@
 
 {% block scripts %}
   <script src="/static/js/idb-queue.js"></script>
+  <script src="/static/js/upload-core.js"></script>
   <script src="/static/js/compress.js"></script>
   <script>
     const appEl          = document.getElementById('app');
@@ -679,6 +680,11 @@
 
     let inputPendiente = null;
 
+    function soltarInput(inp) {
+      inp.remove();
+      if (inputPendiente === inp) inputPendiente = null;
+    }
+
     // desdeGaleria: sin `capture`, Android ofrece elegir fotos ya tomadas (varias a la vez).
     function abrirCamara(desdeGaleria) {
       if (!selectedOrders.length || guardandoFoto) return;
@@ -701,16 +707,28 @@
         marcaCamara(false);
         // Algunos Android entregan fotos de galería (p. ej. HEIC) sin tipo MIME: se
         // aceptan también por extensión.
-        const files = Array.from(inp.files || []).filter((f) =>
+        const elegidas = Array.from(inp.files || []).filter((f) =>
           (f.type || '').startsWith('image/') || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name || ''));
-        inp.remove();
-        if (inputPendiente === inp) inputPendiente = null;
-        if (!files.length) return;
+        if (!elegidas.length) { soltarInput(inp); return; }
 
         guardandoFoto = true;
         updateSubmitState();
         let fallidas = 0;
         try {
+          // Copia a memoria ANTES de cualquier otra cosa: en varios Android el archivo
+          // de la cámara es temporal y deja de poder leerse ("Your file couldn't be
+          // accessed") si se quita el input o pasa un rato. El input se suelta recién
+          // al final.
+          const files = [];
+          for (const f of elegidas) {
+            try {
+              const datos = await f.arrayBuffer();
+              files.push(new File([datos], f.name || 'foto.jpg',
+                { type: f.type || '', lastModified: f.lastModified || Date.now() }));
+            } catch (e) {
+              fallidas++;
+            }
+          }
           for (const file of files) {
             try {
               await guardarFoto(file);
@@ -719,11 +737,12 @@
             }
           }
           if (fallidas) {
-            showToast(fallidas === files.length && fallidas === 1
+            showToast(fallidas === elegidas.length && fallidas === 1
               ? 'No se pudo guardar la foto. Inténtalo de nuevo.'
-              : 'No se pudieron guardar ' + fallidas + ' de ' + files.length + ' fotos. Inténtalo de nuevo.', 5000);
+              : 'No se pudieron guardar ' + fallidas + ' de ' + elegidas.length + ' fotos. Inténtalo de nuevo.', 5000);
           }
         } finally {
+          soltarInput(inp);
           guardandoFoto = false;
           await renderPreviewFromDraft();
         }
@@ -799,7 +818,23 @@
       await renderPreviewFromDraft();
     });
 
-    // ====== Submit: encolar y dejar que el Service Worker suba en segundo plano ======
+    // ====== Submit: la página sube al instante; el Service Worker es el respaldo ======
+    // Sube desde la página todo lo pendiente. Si algo no sube (sin señal, servidor
+    // caído), se le encarga al Service Worker para que reintente aunque se cierre la app.
+    let subiendo = false;
+    async function subirPendientes() {
+      if (subiendo || !window.UploadCore) return nudgeServiceWorker();
+      subiendo = true;
+      try {
+        await UploadCore.drainQueue(() => refreshQueuePanel());
+      } catch (e) {
+        await nudgeServiceWorker();
+      } finally {
+        subiendo = false;
+        refreshQueuePanel();
+      }
+    }
+
     async function nudgeServiceWorker() {
       if (!('serviceWorker' in navigator)) return;
       try {
@@ -828,7 +863,7 @@
         return;
       }
 
-      await nudgeServiceWorker();
+      subirPendientes(); // sin await: la pantalla de "listo" no espera a la red
       await resetAll();
       const hoy = await refreshQueuePanel();
       document.getElementById('done_text').textContent = cliente + ' · ' + nFotos + (nFotos === 1 ? ' foto' : ' fotos') +
@@ -894,7 +929,9 @@
         // Un error permanente (orden inexistente, OPs de clientes distintos) ya no se
         // reintenta solo. Si el problema se corrigió en Salesforce, este botón reencola
         // el job sin perder las fotos.
-        if (job.status === "error" && job.photos && job.photos.length) {
+        const trabado = job.status === "queued" ||
+          (job.status === "uploading" && Date.now() - (job.updated_at || 0) > 60 * 1000);
+        if ((job.status === "error" || trabado) && job.photos && job.photos.length) {
           const retry = document.createElement("button");
           retry.type = "button";
           retry.className = "act";
@@ -902,8 +939,7 @@
           retry.onclick = async () => {
             retry.disabled = true;
             await UploadQueue.retryJob(job.job_id);
-            await nudgeServiceWorker();
-            refreshQueuePanel();
+            await subirPendientes();
           };
           right.appendChild(retry);
         }
@@ -947,12 +983,9 @@
         if (e.data && e.data.type === 'job-status') refreshQueuePanel();
       });
       // Respaldo: si por algún motivo Background Sync no disparó, reintentar al reabrir/reconectar
-      window.addEventListener('online', () => reg.active?.postMessage({ type: 'try-upload' }));
+      window.addEventListener('online', () => subirPendientes());
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') {
-          reg.active?.postMessage({ type: 'try-upload' });
-          refreshQueuePanel();
-        }
+        if (document.visibilityState === 'visible') subirPendientes();
       });
     }
 
@@ -980,6 +1013,10 @@
       await renderPreviewFromDraft();
       await refreshQueuePanel();
       setInterval(refreshQueuePanel, 4000);
+
+      // Al abrir la app se sube lo que haya quedado pendiente (incluido lo trabado en
+      // "Subiendo…" de una versión anterior), sin depender del Service Worker.
+      subirPendientes();
 
       if (camaraSeCerroSola() && selectedOrders.length) {
         showToast('El teléfono cerró la app mientras estaba la cámara y la última foto no se guardó. Tómala de nuevo.', 8000);
