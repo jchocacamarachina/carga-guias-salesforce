@@ -948,13 +948,17 @@
           right.appendChild(retry);
         }
 
-        if (job.status === "done" || job.status === "error") {
+        // Cualquier envío se puede quitar. Si todavía no se subió se pide confirmación,
+        // porque sus fotos se borran del teléfono y no llegan a Salesforce.
+        {
           const dismiss = document.createElement("button");
           dismiss.type = "button";
           dismiss.className = "x";
           dismiss.setAttribute("aria-label", "Quitar de la lista");
           dismiss.textContent = "✕";
           dismiss.onclick = async () => {
+            if (job.status !== "done" &&
+                !confirm("Este envío no se ha subido. ¿Borrarlo del teléfono? Sus fotos se pierden.")) return;
             await UploadQueue.dismissJob(job.job_id);
             refreshQueuePanel();
           };
