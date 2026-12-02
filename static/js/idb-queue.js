@@ -133,9 +133,16 @@
   // Solo 'queued'. Los 'error' quedan fuera a propósito: son fallos permanentes
   // (orden inexistente, clientes distintos) que no se arreglan reintentando solos.
   // Los fallos transitorios vuelven a 'queued', así que sí se reintentan.
+  // Un job en 'uploading' sin novedades hace rato quedó huérfano: Android mató el
+  // Service Worker a mitad de la subida (o el servidor no respondió) y nadie lo iba a
+  // retomar. Se reintenta; el servidor reconoce el job_id, así que no se duplica.
+  const UPLOADING_HUERFANO_MS = 4 * 60 * 1000;
+
   async function getJobsToUpload() {
     const all = await getAllJobs();
-    return all.filter((j) => j.status === 'queued');
+    const ahora = Date.now();
+    return all.filter((j) => j.status === 'queued' ||
+      (j.status === 'uploading' && ahora - (j.updated_at || 0) > UPLOADING_HUERFANO_MS));
   }
 
   // Reintento manual desde la cola: para cuando el error permanente ya se corrigió

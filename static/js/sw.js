@@ -8,7 +8,7 @@ importScripts('/static/js/idb-queue.js');
 // IMPORTANTE: subir este número al cambiar app.css, index.html o los JS. Los estáticos
 // se sirven desde caché primero y se refrescan en segundo plano, así que sin bump el
 // repartidor sigue viendo la versión anterior hasta la siguiente apertura de la app.
-const CACHE = 'entregas-shell-v6';
+const CACHE = 'entregas-shell-v7';
 
 // Todo same-origin: si un recurso viniera de un CDN, install fallaría sin red y el
 // SW nunca se activaría.
@@ -124,12 +124,18 @@ async function uploadJob(job) {
 
   await setStatus(job.job_id, 'uploading');
 
+  // Tope por intento, por encima de los 180 s de gunicorn: si el servidor no
+  // responde, el job vuelve a la cola en vez de quedar "Subiendo…" para siempre.
+  const ctrl = new AbortController();
+  const corte = setTimeout(() => ctrl.abort(), 200000);
   let res, data;
   try {
-    res = await fetch('/start_upload', { method: 'POST', body: buildFormData(job) });
+    res = await fetch('/start_upload', { method: 'POST', body: buildFormData(job), signal: ctrl.signal });
   } catch (networkErr) {
     await setStatus(job.job_id, 'queued');
-    throw networkErr; // sin red: que el navegador reprograme el reintento
+    throw networkErr; // sin red o sin respuesta: que el navegador reprograme el reintento
+  } finally {
+    clearTimeout(corte);
   }
 
   try {
@@ -165,14 +171,22 @@ async function uploadJob(job) {
   throw new Error(msg); // le indica al navegador que reprograme Background Sync
 }
 
+// Jobs que este Service Worker está subiendo ahora: 'sync' y 'try-upload' pueden
+// disparar dos drenajes a la vez y no tiene sentido mandar el mismo job dos veces.
+const enVuelo = new Set();
+
 async function drainQueue() {
   const pending = await UploadQueue.getJobsToUpload();
   let lastError = null;
   for (const job of pending) {
+    if (enVuelo.has(job.job_id)) continue;
+    enVuelo.add(job.job_id);
     try {
       await uploadJob(job);
     } catch (err) {
       lastError = err;
+    } finally {
+      enVuelo.delete(job.job_id);
     }
   }
   if (lastError) throw lastError; // le indica al navegador que reprograme Background Sync
