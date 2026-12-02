@@ -13,13 +13,32 @@
   // Jobs que este contexto (página o Service Worker) está subiendo ahora.
   const enVuelo = new Set();
 
-  function buildFormData(job) {
+  class FotoIlegible extends Error {}
+
+  // Cada foto se lee completa y se manda como copia en memoria. Safari (iPhone) falla
+  // al enviar en un FormData un Blob sacado de IndexedDB ("Load failed") aunque haya
+  // internet; con la copia ese problema desaparece, y si la foto guardada ya no se
+  // puede leer se sabe con un mensaje claro en vez de un fallo de red genérico.
+  async function buildFormData(job) {
     const fd = new FormData();
     fd.append('job_id', job.job_id);
     fd.append('order_numbers_json', JSON.stringify(job.orders.map((o) => o.raw)));
     if (job.conductor) fd.append('conductor', job.conductor);
-    job.photos.forEach((p) => fd.append('photos', p.blob, p.name));
+    for (const p of job.photos) {
+      let datos;
+      try {
+        datos = await p.blob.arrayBuffer();
+      } catch (e) {
+        throw new FotoIlegible('No se pudo leer la foto ' + p.name + ' guardada en el teléfono');
+      }
+      fd.append('photos', new Blob([datos], { type: p.blob.type || 'image/jpeg' }), p.name);
+    }
     return fd;
+  }
+
+  function motivoDeRed(err) {
+    if (err && err.name === 'AbortError') return 'El servidor no respondió a tiempo';
+    return 'Sin conexión con el servidor' + (err && err.message ? ' (' + err.message + ')' : '');
   }
 
   // onStatus(jobId, status, extra): avisa cada cambio (la página repinta la cola, el
@@ -38,14 +57,26 @@
 
     await setStatus('uploading');
 
+    let body;
+    try {
+      body = await buildFormData(job);
+    } catch (e) {
+      // No es un problema de red: reintentar no lo arregla. Queda como error visible
+      // (con "Reintentar" por si fue algo pasajero).
+      await setStatus('error', { error: e.message || String(e), photo_count: job.photos.length });
+      return;
+    }
+
     const ctrl = new AbortController();
     const corte = setTimeout(() => ctrl.abort(), TOPE_MS);
     let res, data;
     try {
-      res = await fetch('/start_upload', { method: 'POST', body: buildFormData(job), signal: ctrl.signal });
+      res = await fetch('/start_upload', { method: 'POST', body, signal: ctrl.signal });
     } catch (networkErr) {
-      await setStatus('queued');
-      throw networkErr; // sin red o sin respuesta: queda en cola para el reintento
+      // El motivo queda en la fila de la cola: sin esto solo se veía "Guardado · sube
+      // solo" y no había forma de saber qué falló.
+      await setStatus('queued', { error: motivoDeRed(networkErr) });
+      throw networkErr; // queda en cola para el reintento
     } finally {
       clearTimeout(corte);
     }
