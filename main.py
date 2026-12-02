@@ -294,6 +294,43 @@ def sf_espera_restante() -> float:
     return max(0.0, _sf_espera_actual() - (time.time() - _sf_last_fail))
 
 
+# Si gunicorn carga la app antes de crear el proceso de trabajo (--preload), el hilo que
+# verifica Salesforce al arrancar queda en el proceso padre y el hijo hereda sus
+# candados TOMADOS por un hilo que no existe en él: nadie los suelta nunca, /health se
+# queda en "verificando" y cada búsqueda de orden espera para siempre. Al crearse el
+# proceso hijo se rehacen los candados y se descarta la sesión heredada.
+def _reiniciar_estado_sf_en_hijo():
+    global _sf_lock, _sf_verificacion_en_curso, _log_lock, _alert_lock
+    global _sf, _sf_last_ok, _sf_verificado
+    _sf_lock = threading.Lock()
+    _sf_verificacion_en_curso = threading.Lock()
+    _log_lock = threading.Lock()
+    _alert_lock = threading.Lock()
+    _sf = None
+    _sf_last_ok = 0
+    _sf_verificado = False
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reiniciar_estado_sf_en_hijo)
+
+# Ninguna request espera el candado más que esto: si algo lo retiene (un login
+# colgado, un candado heredado), la búsqueda responde "sin conexión" en vez de colgar
+# el hilo de gunicorn. Supera al timeout HTTP para no cortar un login legítimo.
+_SF_LOCK_ESPERA = 100
+
+
+@contextmanager
+def _candado_sf():
+    candado = _sf_lock
+    tomado = candado.acquire(timeout=_SF_LOCK_ESPERA)
+    try:
+        yield tomado
+    finally:
+        if tomado:
+            candado.release()
+
+
 def get_sf(forzar: bool = False):
     """Devuelve una instancia de Salesforce activa, reconectando si la sesión expiró.
 
@@ -311,7 +348,10 @@ def get_sf(forzar: bool = False):
     if not forzar and sf_cached is not None and time.time() - _sf_last_ok < _SF_REVALIDATE_SECS:
         return sf_cached
 
-    with _sf_lock:
+    with _candado_sf() as tomado:
+        if not tomado:
+            syslog("ERROR", "Salesforce: candado ocupado demasiado tiempo, se responde sin conexión")
+            return None
         if _sf is not None and not forzar:
             if time.time() - _sf_last_ok < _SF_REVALIDATE_SECS:
                 return _sf  # otra request reconectó mientras esperábamos el lock
