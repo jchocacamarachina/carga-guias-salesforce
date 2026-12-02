@@ -255,6 +255,18 @@ _sf_fallos_seguidos: int = 0       # para escalar la espera entre reintentos
 _sf_verificado: bool = False       # ya se intentó al menos una vez desde el arranque
 _SF_REVALIDATE_SECS = 300          # re-pinguear SF solo cada 5 minutos
 
+# Tiempo máximo de cada llamada HTTP a Salesforce (conexión, lectura). Sin esto, un
+# login que se colgaba dejaba tomado _sf_lock para siempre: /health quedaba en
+# "verificando" y toda búsqueda de orden esperaba sin respuesta hasta reiniciar.
+# La lectura es generosa porque la subida de fotos va por la misma sesión.
+_SF_TIMEOUT = (10, 90)
+
+
+class _SesionConTimeout(requests.Session):
+    def request(self, *args, **kwargs):
+        kwargs.setdefault("timeout", _SF_TIMEOUT)
+        return super().request(*args, **kwargs)
+
 # Espera antes de reintentar un login que falló: 1 min, 5 min, 15 min, 30 min.
 #
 # Cada intento de autenticación fallido cuenta contra el bloqueo de la cuenta en
@@ -321,7 +333,8 @@ def get_sf(forzar: bool = False):
                 return None
 
         try:
-            _sf = Salesforce(username=SF_USER, password=SF_PASS, security_token=SF_SECURITY_TOKEN)
+            _sf = Salesforce(username=SF_USER, password=SF_PASS, security_token=SF_SECURITY_TOKEN,
+                             session=_SesionConTimeout())
             _sf_last_ok = time.time()
             _sf_last_error = None
             _sf_last_fail = 0
