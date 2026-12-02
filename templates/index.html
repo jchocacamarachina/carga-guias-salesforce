@@ -948,9 +948,10 @@
           right.appendChild(retry);
         }
 
-        // Cualquier envío se puede quitar. Si todavía no se subió se pide confirmación,
-        // porque sus fotos se borran del teléfono y no llegan a Salesforce.
-        {
+        // Los conductores solo quitan lo ya resuelto (subido o con error). SISTEMAS
+        // puede quitar también lo pendiente, para limpiar pruebas trabadas; se pide
+        // confirmación porque esas fotos se borran del teléfono y no llegan a Salesforce.
+        if (job.status === "done" || job.status === "error" || conductor === "SISTEMAS") {
           const dismiss = document.createElement("button");
           dismiss.type = "button";
           dismiss.className = "x";
