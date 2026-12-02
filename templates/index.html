@@ -83,7 +83,9 @@
     .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .shot button { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border-radius: 50%; border: 0; background: rgba(17,24,39,.72); color: #fff; display: grid; place-items: center; }
     .shot button .i { width: 16px; height: 16px; }
-    .photorow { display: flex; gap: 8px; } .photorow .primary { flex: 1; }
+    .photorow { display: flex; gap: 8px; } .photorow .primary { flex: 1; min-width: 0; }
+    .photorow .btn { white-space: nowrap; gap: 8px; }
+    .linkbtn { background: none; border: 0; color: var(--soft); font-weight: 600; font-size: 14px; padding: 12px 0 0; text-decoration: underline; }
 
     .qrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--rule); }
     .qrow:first-child { border-top: 0; padding-top: 0; }
@@ -198,8 +200,8 @@
           <svg class="i" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span id="take_photo_label">Tomar foto</span>
         </button>
         <button id="gallery_btn" type="button" class="btn line" style="width:auto" disabled>Galería</button>
-        <button id="clear_photos_btn" type="button" class="btn line hidden" style="width:auto" disabled>Borrar todas</button>
       </div>
+      <button id="clear_photos_btn" type="button" class="linkbtn hidden" disabled>Borrar todas las fotos</button>
       <p id="empty_preview" class="msg soft">Cada foto queda guardada en el teléfono al instante, aunque no haya señal.</p>
     </section>
 
@@ -696,19 +698,30 @@
       document.body.appendChild(inp);
 
       inp.addEventListener('change', async () => {
-        const files = Array.from(inp.files || []).filter((f) => (f.type || '').startsWith('image/'));
+        marcaCamara(false);
+        // Algunos Android entregan fotos de galería (p. ej. HEIC) sin tipo MIME: se
+        // aceptan también por extensión.
+        const files = Array.from(inp.files || []).filter((f) =>
+          (f.type || '').startsWith('image/') || /\.(jpe?g|png|webp|heic|heif)$/i.test(f.name || ''));
         inp.remove();
         if (inputPendiente === inp) inputPendiente = null;
         if (!files.length) return;
 
         guardandoFoto = true;
         updateSubmitState();
+        let fallidas = 0;
         try {
           for (const file of files) {
-            const ext   = (file.name.split('.').pop() || 'jpg').toLowerCase();
-            const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-            const compressed = await compressImage(file);
-            await UploadQueue.addPhotoToDraft(selectedOrders, compressed, `foto_${stamp}.${ext}`);
+            try {
+              await guardarFoto(file);
+            } catch (e) {
+              fallidas++;
+            }
+          }
+          if (fallidas) {
+            showToast(fallidas === files.length && fallidas === 1
+              ? 'No se pudo guardar la foto. Inténtalo de nuevo.'
+              : 'No se pudieron guardar ' + fallidas + ' de ' + files.length + ' fotos. Inténtalo de nuevo.', 5000);
           }
         } finally {
           guardandoFoto = false;
@@ -716,8 +729,67 @@
         }
       });
 
+      marcaCamara(true);
       inp.click();
     }
+
+    // Hora de la foto: la que informa Android para el archivo (para la cámara es el
+    // momento de la toma; para la galería, cuándo se tomó o guardó). Termina en
+    // Fecha_de_Entrega_a_Cliente__c, así que una foto vieja de galería no debe quedar
+    // con la hora en que se agregó. Si el dato falta o viene del futuro, hora actual.
+    // Nunca se repite: dos fotos con la misma hora tendrían el mismo nombre.
+    let ultimaHoraFoto = 0;
+    function horaDeFoto(file) {
+      const ahora = Date.now();
+      let t = Number(file.lastModified) || 0;
+      if (t <= 0 || t > ahora + 5 * 60 * 1000) t = ahora;
+      if (t <= ultimaHoraFoto) t = ultimaHoraFoto + 1;
+      ultimaHoraFoto = t;
+      return new Date(t);
+    }
+
+    async function guardarFoto(file) {
+      // Si no se puede comprimir (formato que el navegador no decodifica, poca
+      // memoria), se guarda la original: mejor una foto pesada que ninguna.
+      let blob;
+      try { blob = await compressImage(file); } catch (e) { blob = file; }
+      const ext = blob !== file
+        ? 'jpg' // compressImage siempre re-codifica a JPEG
+        : ((file.name || '').split('.').pop() || 'jpg').toLowerCase();
+      // El servidor rechaza la entrega entera si un archivo no dice ser imagen; algunos
+      // Android entregan fotos de galería sin tipo, así que se completa por extensión.
+      if (!(blob.type || '').startsWith('image/')) {
+        const tipo = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp',
+                       heic: 'image/heic', heif: 'image/heif' }[ext] || 'image/jpeg';
+        blob = new Blob([blob], { type: tipo });
+      }
+      const stamp = horaDeFoto(file).toISOString().replace(/[:.]/g, '-');
+      await UploadQueue.addPhotoToDraft(selectedOrders, blob, `foto_${stamp}.${ext}`);
+    }
+
+    // Android con poca memoria puede cerrar la página mientras la cámara está
+    // abierta; al volver se recarga y la foto recién tomada se pierde sin aviso. Se
+    // deja una marca al abrir la cámara y, si la página arranca con la marca reciente,
+    // se avisa. Si el conductor simplemente cancela, la marca se borra al volver.
+    const MARCA_CAMARA = 'entregas_camara_abierta';
+    function marcaCamara(abierta) {
+      try {
+        if (abierta) localStorage.setItem(MARCA_CAMARA, String(Date.now()));
+        else localStorage.removeItem(MARCA_CAMARA);
+      } catch (e) { /* sin almacenamiento: no hay aviso, nada más */ }
+    }
+    function camaraSeCerroSola() {
+      try {
+        const t = Number(localStorage.getItem(MARCA_CAMARA)) || 0;
+        localStorage.removeItem(MARCA_CAMARA);
+        return t > 0 && Date.now() - t < 10 * 60 * 1000;
+      } catch (e) { return false; }
+    }
+    document.addEventListener('visibilitychange', () => {
+      // Volvió de la cámara sin recargarse: si había foto, `change` ya llegó o está
+      // por llegar y borra la marca; si canceló, se borra aquí.
+      if (document.visibilityState === 'visible') setTimeout(() => marcaCamara(false), 3000);
+    });
 
     takePhotoBtn.addEventListener("click", () => abrirCamara(false));
     galleryBtn.addEventListener("click", () => abrirCamara(true));
@@ -908,6 +980,19 @@
       await renderPreviewFromDraft();
       await refreshQueuePanel();
       setInterval(refreshQueuePanel, 4000);
+
+      if (camaraSeCerroSola() && selectedOrders.length) {
+        showToast('El teléfono cerró la app mientras estaba la cámara y la última foto no se guardó. Tómala de nuevo.', 8000);
+      }
+
+      // Pide que Chrome no borre las entregas guardadas sin señal cuando el teléfono
+      // se queda sin espacio. Si el navegador lo niega, todo sigue igual que antes.
+      try {
+        if (navigator.storage && navigator.storage.persist) {
+          const ya = navigator.storage.persisted ? await navigator.storage.persisted() : false;
+          if (!ya) await navigator.storage.persist();
+        }
+      } catch (e) { /* no es crítico */ }
     })();
   </script>
 {% endblock %}
