@@ -197,6 +197,7 @@
         <button id="take_photo_btn" type="button" class="btn primary" disabled>
           <svg class="i" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span id="take_photo_label">Tomar foto</span>
         </button>
+        <button id="gallery_btn" type="button" class="btn line" style="width:auto" disabled>Galería</button>
         <button id="clear_photos_btn" type="button" class="btn line hidden" style="width:auto" disabled>Borrar todas</button>
       </div>
       <p id="empty_preview" class="msg soft">Cada foto queda guardada en el teléfono al instante, aunque no haya señal.</p>
@@ -244,6 +245,7 @@
     const ordersList     = document.getElementById('orders_list');
     const clientHint     = document.getElementById('client_hint');
     const takePhotoBtn   = document.getElementById('take_photo_btn');
+    const galleryBtn     = document.getElementById('gallery_btn');
     const takePhotoLabel = document.getElementById('take_photo_label');
     const clearPhotosBtn = document.getElementById('clear_photos_btn');
     const photoCountLbl  = document.getElementById('photo_count_label');
@@ -258,6 +260,7 @@
     let selectedOrders = []; // [{raw, op, name, client_name, has_delivery_url}]
     let clientNameRef  = null;
     let draftPhotoCount = 0;
+    let guardandoFoto = false;   // comprimiendo/guardando la última foto
 
     const ICON_X = '<svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
 
@@ -613,13 +616,17 @@
       submitBtn.disabled      = !(okOrders && okFiles);
       clearPhotosBtn.disabled = !(okOrders && okFiles);
       clearPhotosBtn.classList.toggle('hidden', draftPhotoCount < 2);
-      takePhotoBtn.disabled   = !okOrders;
-      takePhotoLabel.textContent = draftPhotoCount ? 'Otra foto' : 'Tomar foto';
+      takePhotoBtn.disabled   = !okOrders || guardandoFoto;
+      galleryBtn.disabled     = !okOrders || guardandoFoto;
+      takePhotoLabel.textContent = guardandoFoto ? 'Guardando foto…'
+        : draftPhotoCount ? 'Tomar otra foto' : 'Tomar foto';
       photoCountLbl.textContent  = draftPhotoCount ? draftPhotoCount + (draftPhotoCount === 1 ? ' foto' : ' fotos') : '';
       submitLabel.textContent    = draftPhotoCount ? 'Subir ' + draftPhotoCount + (draftPhotoCount === 1 ? ' foto' : ' fotos') : 'Subir fotos';
-      emptyPreview.textContent   = okOrders
-        ? 'Cada foto queda guardada en el teléfono al instante, aunque no haya señal.'
-        : 'Primero busca la orden.';
+      // Tras la primera foto se dice explícitamente que se pueden agregar más: los
+      // conductores subían una sola porque no sabían que el botón seguía activo.
+      emptyPreview.textContent   = !okOrders ? 'Primero busca la orden.'
+        : draftPhotoCount ? 'Puedes agregar más fotos con "Tomar otra foto" o "Galería". Cuando estén todas, toca "Subir".'
+        : 'Cada foto queda guardada en el teléfono al instante, aunque no haya señal.';
     }
 
     // URLs de blob del preview. Hay que revocarlas a mano: cada render creaba
@@ -668,49 +675,52 @@
       updateSubmitState();
     }
 
-    function abrirCamara() {
-      if (!selectedOrders.length) return;
+    let inputPendiente = null;
 
-      // Crear un input nuevo cada vez; reusar el mismo con display:none
-      // hace que el evento change no dispare en muchos Android.
+    // desdeGaleria: sin `capture`, Android ofrece elegir fotos ya tomadas (varias a la vez).
+    function abrirCamara(desdeGaleria) {
+      if (!selectedOrders.length || guardandoFoto) return;
+
+      // Input nuevo cada vez (reusar uno oculto hace que `change` no dispare en muchos
+      // Android). El anterior se quita recién ahora: antes se borraba 0,5 s después de
+      // volver de la cámara, y en Android `change` a veces llega más tarde, así que la
+      // foto se perdía sin aviso y parecía que el botón no funcionaba.
+      if (inputPendiente && document.body.contains(inputPendiente)) inputPendiente.remove();
       const inp = document.createElement('input');
+      inputPendiente = inp;
       inp.type = 'file';
       inp.accept = 'image/*';
-      inp.capture = 'environment';
+      if (desdeGaleria === true) inp.multiple = true;
+      else inp.capture = 'environment';
       inp.style.cssText = 'position:fixed;top:-200px;left:-200px;width:1px;height:1px;opacity:0;';
       document.body.appendChild(inp);
 
       inp.addEventListener('change', async () => {
-        const file = inp.files?.[0];
-        if (document.body.contains(inp)) document.body.removeChild(inp);
-        if (!file || !(file.type || '').startsWith('image/')) return;
+        const files = Array.from(inp.files || []).filter((f) => (f.type || '').startsWith('image/'));
+        inp.remove();
+        if (inputPendiente === inp) inputPendiente = null;
+        if (!files.length) return;
 
-        const ext   = (file.name.split('.').pop() || 'jpg').toLowerCase();
-        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-        const finalName = `foto_${stamp}.${ext}`;
-
-        takePhotoBtn.disabled = true;
+        guardandoFoto = true;
+        updateSubmitState();
         try {
-          const compressed = await compressImage(file);
-          await UploadQueue.addPhotoToDraft(selectedOrders, compressed, finalName);
-          await renderPreviewFromDraft();
+          for (const file of files) {
+            const ext   = (file.name.split('.').pop() || 'jpg').toLowerCase();
+            const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+            const compressed = await compressImage(file);
+            await UploadQueue.addPhotoToDraft(selectedOrders, compressed, `foto_${stamp}.${ext}`);
+          }
         } finally {
-          takePhotoBtn.disabled = !selectedOrders.length;
+          guardandoFoto = false;
+          await renderPreviewFromDraft();
         }
       });
-
-      // Limpieza si el usuario cancela sin seleccionar
-      window.addEventListener('focus', function cleanup() {
-        window.removeEventListener('focus', cleanup);
-        setTimeout(() => {
-          if (document.body.contains(inp)) document.body.removeChild(inp);
-        }, 500);
-      }, { once: true });
 
       inp.click();
     }
 
-    takePhotoBtn.addEventListener("click", abrirCamara);
+    takePhotoBtn.addEventListener("click", () => abrirCamara(false));
+    galleryBtn.addEventListener("click", () => abrirCamara(true));
 
     clearPhotosBtn.addEventListener("click", async () => {
       await UploadQueue.clearDraft();
