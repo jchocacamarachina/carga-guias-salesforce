@@ -374,7 +374,7 @@ def test_propuesta_responde_sin_tocar_salesforce(client):
 # ---------- Conductores: inicio de sesión y quién entregó ----------
 def test_conductores_por_defecto_sin_pin(app_mod, monkeypatch):
     monkeypatch.delenv("CONDUCTORES_PIN", raising=False)
-    assert app_mod.conductores() == {"César": None, "Darwin": None}
+    assert app_mod.conductores() == {"César": None, "Darwin": None, "SISTEMAS": None}
 
 
 def test_conductores_lee_los_pins(app_mod, monkeypatch):
@@ -385,7 +385,7 @@ def test_conductores_lee_los_pins(app_mod, monkeypatch):
 def test_index_muestra_los_conductores(client, monkeypatch):
     monkeypatch.delenv("CONDUCTORES_PIN", raising=False)
     html = client.get("/").get_data(as_text=True)
-    assert 'data-nombre="César"' in html and 'data-nombre="Darwin"' in html
+    assert 'data-nombre="César"' in html and 'data-nombre="Darwin"' in html and 'data-nombre="SISTEMAS"' in html
     assert 'data-pin="no"' in html
 
 

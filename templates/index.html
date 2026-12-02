@@ -85,7 +85,7 @@
     .shot button .i { width: 16px; height: 16px; }
     .photorow { display: flex; gap: 8px; } .photorow .primary { flex: 1; min-width: 0; }
     .photorow .btn { white-space: nowrap; gap: 8px; }
-    .linkbtn { background: none; border: 0; color: var(--soft); font-weight: 600; font-size: 14px; padding: 12px 0 0; text-decoration: underline; }
+    #clear_photos_btn { color: var(--soft); font-size: 14px; padding-top: 12px; justify-self: center; }
 
     .qrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--rule); }
     .qrow:first-child { border-top: 0; padding-top: 0; }
@@ -101,12 +101,17 @@
     .dock { position: sticky; bottom: 0; z-index: 3; padding: 10px 12px; padding-bottom: max(12px, env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--rule); }
 
     /* Inicio de sesión */
-    .login { padding: 28px 16px; padding-top: max(28px, env(safe-area-inset-top)); display: grid; gap: 14px; align-content: start; }
+    .login { padding: 28px 16px; padding-top: max(28px, env(safe-area-inset-top)); display: grid; gap: 14px; align-content: start; text-align: center; }
     .login h1 { font-size: 30px; font-weight: 800; line-height: 1.1; margin: 0; letter-spacing: -.02em; }
+    #login_who, #login_pin { width: 100%; max-width: 400px; margin: 0 auto; }
     .people { display: grid; gap: 10px; }
-    .person { display: grid; grid-template-columns: 52px 1fr; gap: 2px 12px; align-items: center; text-align: left; padding: 14px; background: #fff; border: 1.5px solid var(--rule); border-radius: 16px; }
-    .person .av { grid-row: span 2; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: var(--brand); color: #fff; font-weight: 800; font-size: 20px; }
-    .person b { font-size: 18px; } .person small { color: var(--soft); font-size: 14px; }
+    .person { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 14px; background: #fff; border: 1.5px solid var(--rule); border-radius: 16px; }
+    /* Un tono por usuario, todos de la misma familia azul de la marca. */
+    .person .av { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: var(--brand); color: #fff; font-weight: 800; font-size: 20px; }
+    .person .av.c1 { background: #1D4ED8; }  /* azul */
+    .person .av.c2 { background: #0F766E; }  /* verde azulado */
+    .person .av.c3 { background: #4338CA; }  /* índigo */
+    .person b { font-size: 18px; }
     .pinrow { display: flex; justify-content: center; gap: 14px; margin: 6px 0; }
     .pinrow i { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--ink); }
     .pinrow i.on { background: var(--ink); }
@@ -134,11 +139,10 @@
   <!-- Inicio de sesión -->
   <section id="login_view" class="login">
     <div id="login_who">
-      <h1>Inicia sesión</h1>
-      <p class="msg soft" style="margin-top:8px">Transporte propio. Entras una vez y el teléfono te recuerda.</p>
-      <div class="people" style="margin-top:14px">
+      <h1>Entregas CESCH</h1>
+      <div class="people" style="margin-top:20px">
         {% for n in conductores %}
-        <button type="button" class="person" data-nombre="{{ n }}"><span class="av">{{ n[:1] }}</span><b>{{ n }}</b><small>Transporte propio</small></button>
+        <button type="button" class="person" data-nombre="{{ n }}"><span class="av c{{ loop.index0 % 3 + 1 }}">{{ n[:1] }}</span><b>{{ n }}</b></button>
         {% endfor %}
       </div>
     </div>
@@ -161,7 +165,7 @@
 
   <!-- Sesión iniciada -->
   <header class="hdr hidden" id="hdr">
-    <div class="me"><b id="me_name"></b><small>Transporte propio · <button type="button" class="linkbtn" id="logout_btn">cerrar sesión</button></small></div>
+    <div class="me"><b id="me_name"></b><small><button type="button" class="linkbtn" id="logout_btn">cerrar sesión</button></small></div>
     <div class="tally"><b id="today_count">0</b><small><span class="dot" id="sync_dot"></span><span id="sync_text">hoy · todo subido</span></small></div>
   </header>
 
