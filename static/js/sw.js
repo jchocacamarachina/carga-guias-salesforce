@@ -1,4 +1,4 @@
-﻿// Service Worker: dos trabajos.
+// Service Worker: dos trabajos.
 //   1. Cachear el "app shell" para que la app abra sin señal. Sin esto todo el diseño
 //      offline (fotos en IndexedDB + Background Sync) era inútil: el repartidor sin
 //      cobertura no podía ni cargar la página para tomar la foto.
@@ -8,7 +8,7 @@ importScripts('/static/js/idb-queue.js', '/static/js/upload-core.js');
 // IMPORTANTE: subir este número al cambiar app.css, index.html o los JS. Los estáticos
 // se sirven desde caché primero y se refrescan en segundo plano, así que sin bump el
 // repartidor sigue viendo la versión anterior hasta la siguiente apertura de la app.
-const CACHE = 'entregas-shell-v12';
+const CACHE = 'entregas-shell-v13';
 
 // Todo same-origin: si un recurso viniera de un CDN, install fallaría sin red y el
 // SW nunca se activaría.
