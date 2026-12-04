@@ -3,12 +3,12 @@
 //      offline (fotos en IndexedDB + Background Sync) era inútil: el repartidor sin
 //      cobertura no podía ni cargar la página para tomar la foto.
 //   2. Drenar la cola de IndexedDB cuando el navegador dispara 'sync'.
-importScripts('/static/js/idb-queue.js', '/static/js/upload-core.js');
+importScripts('/static/js/idb-queue.js', '/static/js/upload-core.js', '/static/js/no-entregado.js');
 
 // IMPORTANTE: subir este número al cambiar app.css, index.html o los JS. Los estáticos
 // se sirven desde caché primero y se refrescan en segundo plano, así que sin bump el
 // repartidor sigue viendo la versión anterior hasta la siguiente apertura de la app.
-const CACHE = 'entregas-shell-v14';
+const CACHE = 'entregas-shell-v15';
 
 // Todo same-origin: si un recurso viniera de un CDN, install fallaría sin red y el
 // SW nunca se activaría.
@@ -17,6 +17,7 @@ const SHELL = [
   '/static/css/app.css',
   '/static/js/idb-queue.js',
   '/static/js/upload-core.js',
+  '/static/js/no-entregado.js',
   '/static/js/compress.js',
   '/static/img/icon.svg',
   '/manifest.webmanifest',
@@ -105,8 +106,11 @@ async function broadcast(jobId, status, extra) {
   clientsList.forEach((c) => c.postMessage({ type: 'job-status', job_id: jobId, status, ...extra }));
 }
 
-function drainQueue() {
-  return UploadCore.drainQueue(broadcast);
+// Las dos colas van por separado: que falle una no frena a la otra.
+async function drainQueue() {
+  const res = await Promise.allSettled([UploadCore.drainQueue(broadcast), NoEntregado.enviarPendientes()]);
+  const fallo = res.find((r) => r.status === 'rejected');
+  if (fallo) throw fallo.reason;
 }
 
 self.addEventListener('sync', (event) => {

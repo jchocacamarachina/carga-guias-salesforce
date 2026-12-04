@@ -94,7 +94,7 @@
     .qrow .who small { color: var(--soft); font-size: 12.5px; }
     .qrow .right { display: flex; align-items: center; gap: 10px; flex: none; }
     .qs { font-weight: 700; font-size: 13px; white-space: nowrap; }
-    .qs.queued { color: var(--warn); } .qs.uploading { color: var(--brand); } .qs.done { color: var(--ok); } .qs.error { color: var(--bad); }
+    .qs.queued, .qs.ne_pendiente { color: var(--warn); } .qs.uploading { color: var(--brand); } .qs.done { color: var(--ok); } .qs.error { color: var(--bad); }
     .qrow .act { border: 0; background: none; padding: 4px; font-weight: 700; font-size: 13px; color: var(--brand); text-decoration: underline; }
     .qrow .x { border: 0; background: none; padding: 4px 6px; color: var(--soft); font-size: 16px; }
 
@@ -127,6 +127,18 @@
     .confirmacion h2 { font-size: 40px; font-weight: 800; margin: 0; }
     .confirmacion p { margin: 0; font-size: 16.5px; max-width: 30ch; }
     .confirmacion .btn { background: #fff; color: var(--ink); max-width: 300px; margin-top: 6px; }
+
+    .confirmacion.no { background: #374151; }
+
+    /* No entregado: hoja con los motivos */
+    .hoja { position: fixed; inset: 0; z-index: 9; background: rgba(17,24,39,.55); display: flex; align-items: flex-end; justify-content: center; }
+    .hoja > div { width: 100%; max-width: 480px; max-height: 94vh; overflow-y: auto; background: #fff; border-radius: 20px 20px 0 0; padding: 20px 16px; padding-bottom: max(16px, env(safe-area-inset-bottom)); display: grid; gap: 8px; }
+    .hoja h2 { font-size: 20px; font-weight: 800; margin: 0; }
+    .motivo { min-height: 50px; border: 1.5px solid #CBD5E1; border-radius: 12px; background: #fff; padding: 8px 14px; text-align: left; font-weight: 600; }
+    .motivo[aria-pressed="true"] { border-color: var(--bad); background: var(--bad-w); color: var(--bad); }
+    #ne_otro { width: 100%; border: 1.5px solid #CBD5E1; border-radius: 12px; padding: 12px 14px; font-size: 16px; }
+    .btn.danger { background: var(--bad); color: #fff; }
+    #ne_btn { color: var(--bad); }
 
     .toast { position: fixed; left: 50%; top: max(14px, env(safe-area-inset-top)); transform: translateX(-50%); z-index: 20; background: var(--ink); color: #fff; font-size: 14px; font-weight: 600; padding: 10px 16px; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.2); max-width: 92vw; }
     @media (prefers-reduced-motion: no-preference) { .confirmacion .ring { animation: pop .35s cubic-bezier(.34,1.56,.64,1); } @keyframes pop { from { transform: scale(.6); } } }
@@ -208,6 +220,7 @@
       </div>
       <button id="clear_photos_btn" type="button" class="linkbtn hidden" disabled>Borrar todas las fotos</button>
       <p id="empty_preview" class="msg soft">Cada foto queda guardada en el teléfono al instante, aunque no haya señal.</p>
+      <button id="ne_btn" type="button" class="btn line small">No entregado</button>
     </section>
 
     <section class="card" id="queue_card">
@@ -223,9 +236,22 @@
     </button>
   </div>
 
+  <div class="hoja hidden" id="ne_view" role="dialog" aria-modal="true" aria-labelledby="ne_title">
+    <div>
+      <h2 id="ne_title">¿Por qué no se entregó?</h2>
+      <p class="msg soft" id="ne_cliente"></p>
+      {% for m in ["Cliente ausente", "Dirección incorrecta", "No quiso recibir", "Pago pendiente", "No alcanzó el tiempo", "Mercadería dañada o incompleta", "Otro motivo"] %}
+      <button type="button" class="motivo" data-motivo="{{ m }}" aria-pressed="false">{{ m }}</button>
+      {% endfor %}
+      <input id="ne_otro" class="hidden" type="text" maxlength="120" placeholder="Escribe el motivo" aria-label="Escribe el motivo" autocomplete="off" />
+      <button type="button" class="btn danger" id="ne_ok" disabled>Guardar</button>
+      <button type="button" class="btn line small" id="ne_cancel">Cancelar</button>
+    </div>
+  </div>
+
   <div class="confirmacion hidden" id="done_view" role="status">
     <div class="ring"><svg class="i" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
-    <h2>Entregado</h2>
+    <h2 id="done_title">Entregado</h2>
     <p id="done_text"></p>
     <p id="done_count" style="font-weight:700"></p>
     <button type="button" class="btn" id="done_btn">Siguiente entrega</button>
@@ -236,6 +262,7 @@
 {% block scripts %}
   <script src="/static/js/idb-queue.js"></script>
   <script src="/static/js/upload-core.js"></script>
+  <script src="/static/js/no-entregado.js"></script>
   <script src="/static/js/compress.js"></script>
   <script>
     const appEl          = document.getElementById('app');
@@ -920,9 +947,11 @@
       if (subiendo || !window.UploadCore) return nudgeServiceWorker();
       subiendo = true;
       try {
-        await UploadCore.drainQueue(() => refreshQueuePanel());
-      } catch (e) {
-        await nudgeServiceWorker();
+        const res = await Promise.allSettled([
+          UploadCore.drainQueue(() => refreshQueuePanel()),
+          window.NoEntregado ? NoEntregado.enviarPendientes() : null,
+        ]);
+        if (res.some((r) => r.status === 'rejected')) await nudgeServiceWorker();
       } finally {
         subiendo = false;
         refreshQueuePanel();
@@ -960,6 +989,8 @@
       subirPendientes(); // sin await: la pantalla de "listo" no espera a la red
       await resetAll();
       const hoy = await refreshQueuePanel();
+      document.getElementById('done_title').textContent = 'Entregado';
+      document.getElementById('done_view').classList.remove('no');
       document.getElementById('done_text').textContent = cliente + ' · ' + nFotos + (nFotos === 1 ? ' foto' : ' fotos') +
         '. Registrado a nombre de ' + conductor + '. Se sube solo, aunque no haya señal.';
       document.getElementById('done_count').textContent = 'Llevas ' + hoy + (hoy === 1 ? ' entrega' : ' entregas') + ' hoy.';
@@ -971,12 +1002,66 @@
       input.focus();
     });
 
+    // ====== No entregado ======
+    const neView = document.getElementById('ne_view');
+    const neOtro = document.getElementById('ne_otro');
+    const neOk   = document.getElementById('ne_ok');
+    const OTRO   = 'Otro motivo';
+    let neMotivo = '';
+
+    function pintarMotivos() {
+      neView.querySelectorAll('.motivo').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.motivo === neMotivo)));
+      neOtro.classList.toggle('hidden', neMotivo !== OTRO);
+      neOk.disabled = !neMotivo || (neMotivo === OTRO && !neOtro.value.trim());
+    }
+    document.getElementById('ne_btn').addEventListener('click', () => {
+      if (!selectedOrders.length || guardandoFoto) return;
+      if (!window.NoEntregado) { showToast('Cierra y vuelve a abrir la app con señal para usar este botón.', 5000); return; }
+      neMotivo = ''; neOtro.value = '';
+      document.getElementById('ne_cliente').textContent = (clientNameRef || '') + ' · ' + selectedOrders.map((o) => o.op).join(', ');
+      pintarMotivos();
+      neView.classList.remove('hidden');
+    });
+    neView.addEventListener('click', (e) => {
+      const b = e.target.closest('.motivo');
+      if (!b) return;
+      neMotivo = b.dataset.motivo;
+      pintarMotivos();
+      if (neMotivo === OTRO) neOtro.focus();
+    });
+    neOtro.addEventListener('input', pintarMotivos);
+    document.getElementById('ne_cancel').addEventListener('click', () => neView.classList.add('hidden'));
+    neOk.addEventListener('click', async () => {
+      if (neOk.disabled || !selectedOrders.length) return;
+      if (draftPhotoCount && !confirm('Las fotos que tomaste de esta entrega no se suben y se borran. ¿Guardar como no entregado?')) return;
+      neOk.disabled = true;
+      const motivo = neMotivo === OTRO ? neOtro.value.trim() : neMotivo;
+      const cliente = clientNameRef || selectedOrders[0].op;
+      try {
+        await NoEntregado.guardar({ orders: selectedOrders, motivo, conductor: conductor || '' });
+      } catch (e) {
+        neOk.disabled = false;
+        showToast('No se pudo guardar. Inténtalo de nuevo.', 5000);
+        return;
+      }
+      neView.classList.add('hidden');
+      subirPendientes();
+      await resetAll();
+      await refreshQueuePanel();
+      document.getElementById('done_title').textContent = 'No entregado';
+      document.getElementById('done_view').classList.add('no');
+      document.getElementById('done_text').textContent = cliente + ' · ' + motivo + '. Registrado a nombre de ' + conductor + '.';
+      document.getElementById('done_count').textContent = '';
+      document.getElementById('done_view').classList.remove('hidden');
+    });
+
     // ====== Panel: Cola de subidas ======
     const STATUS_LABEL = {
       queued:   "Guardado · sube solo",
       uploading:"Subiendo…",
       done:     "Subido ✓",
       error:    "Error",
+      ne_pendiente: "Por enviar",
     };
 
     function esHoy(ts) {
@@ -987,8 +1072,8 @@
     // Devuelve cuántas entregas registró hoy el conductor en este teléfono.
     async function refreshQueuePanel() {
       const jobs = (await UploadQueue.getAllJobs()).filter(j => j.status !== 'draft');
-      const pendientes = jobs.filter(j => j.status === 'queued' || j.status === 'uploading').length;
-      const hoy = jobs.filter(j => esHoy(j.created_at) && (!conductor || j.conductor === conductor)).length;
+      const pendientes = jobs.filter(j => ['queued', 'uploading', 'ne_pendiente'].includes(j.status)).length;
+      const hoy = jobs.filter(j => j.tipo !== 'no_entregado' && esHoy(j.created_at) && (!conductor || j.conductor === conductor)).length;
 
       document.getElementById('today_count').textContent = hoy;
       document.getElementById('sync_dot').classList.toggle('busy', pendientes > 0);
@@ -1011,13 +1096,15 @@
 
         const left = document.createElement("div");
         left.className = "who";
-        left.innerHTML = `<b>${esc(cliente)}</b><small>${esc(ops)} · ${nFotos} ${nFotos === 1 ? "foto" : "fotos"}${job.conductor ? " · " + esc(job.conductor) : ""}${job.error ? " · " + esc(job.error) : ""}</small>`;
+        const noEntregado = job.tipo === 'no_entregado';
+        const detalle = noEntregado ? "No entregado: " + esc(job.motivo) : `${nFotos} ${nFotos === 1 ? "foto" : "fotos"}`;
+        left.innerHTML = `<b>${esc(cliente)}</b><small>${esc(ops)} · ${detalle}${job.conductor ? " · " + esc(job.conductor) : ""}${job.error ? " · " + esc(job.error) : ""}</small>`;
 
         const right = document.createElement("div");
         right.className = "right";
         const badge = document.createElement("span");
         badge.className = "qs " + (STATUS_LABEL[job.status] ? job.status : "queued");
-        badge.textContent = STATUS_LABEL[job.status] || STATUS_LABEL.queued;
+        badge.textContent = noEntregado && job.status === 'done' ? 'Registrado ✓' : STATUS_LABEL[job.status] || STATUS_LABEL.queued;
         right.appendChild(badge);
 
         // Un error permanente (orden inexistente, OPs de clientes distintos) ya no se
@@ -1049,7 +1136,7 @@
           dismiss.textContent = "✕";
           dismiss.onclick = async () => {
             if (job.status !== "done" &&
-                !confirm("Este envío no se ha subido. ¿Borrarlo del teléfono? Sus fotos se pierden.")) return;
+                !confirm("Este envío no se ha subido. ¿Borrarlo del teléfono?" + (noEntregado ? "" : " Sus fotos se pierden."))) return;
             await UploadQueue.dismissJob(job.job_id);
             refreshQueuePanel();
           };

@@ -860,6 +860,23 @@ def init_db():
         _ensure_column(conn, "deliveries", "created_at", "TEXT")
         # conductor: quién del transporte propio registró la entrega (vacío en filas viejas).
         _ensure_column(conn, "deliveries", "conductor", "TEXT DEFAULT ''")
+        # Visitas sin entrega, una fila por OP. Tabla aparte: nada de lo que lee
+        # `deliveries` debe contarlas como entregadas.
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS no_entregados (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            job_id     TEXT NOT NULL,
+            date_key   TEXT NOT NULL,
+            day_label  TEXT NOT NULL,
+            time_ec    TEXT NOT NULL,
+            op         TEXT NOT NULL,
+            client     TEXT NOT NULL,
+            motivo     TEXT NOT NULL,
+            conductor  TEXT DEFAULT '',
+            created_at TEXT NOT NULL,
+            UNIQUE (job_id, op)
+        )
+    """)
 
 
 def create_upload_job(job_id: str, order_numbers: list[str], photo_count: int) -> bool:
@@ -998,6 +1015,22 @@ def save_delivery(op: str, client: str, links_html: str, photo_count: int, now_e
         )
 
 
+def save_no_entregado(job_id: str, ops: list[str], client: str, motivo: str, conductor: str, cuando):
+    """Idempotente: el teléfono puede mandar el mismo registro más de una vez."""
+    day_label = (
+        f"{_DIAS_FULL[cuando.weekday()]}, {cuando.day} "
+        f"de {_MESES_FULL[cuando.month - 1]} de {cuando.year}"
+    )
+    with db() as conn:
+        conn.executemany(
+            "INSERT OR IGNORE INTO no_entregados "
+            "(job_id, date_key, day_label, time_ec, op, client, motivo, conductor, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            [(job_id, cuando.strftime("%Y-%m-%d"), day_label, cuando.strftime("%H:%M"),
+              op, client, motivo, conductor, cuando.isoformat()) for op in ops],
+        )
+
+
 def get_deliveries_for_date(date_key: str) -> list[dict]:
     """Entregas de un día concreto, la más reciente primero."""
     with db() as conn:
@@ -1123,6 +1156,41 @@ def get_order_info(number):
             "motivo": "sistema_caido",
             "error": str(e),
         }), 503
+
+
+@app.route("/api/no_entregado", methods=["POST"])
+def api_no_entregado():
+    """Registra una visita sin entrega. No toca Salesforce ni avisa al cliente."""
+    data = request.get_json(silent=True)
+    data = data if isinstance(data, dict) else {}
+    job_id = str(data.get("job_id") or "").strip()[:80]
+    motivo = str(data.get("motivo") or "").strip()[:120]
+    numeros = data.get("ops") if isinstance(data.get("ops"), list) else []
+    ops = [normalizar_op(str(n)) for n in numeros[:20] if re.search(r"\d", str(n))]
+    if not job_id or not motivo or not ops:
+        return jsonify({"ok": False, "error": "Faltan datos"}), 400
+
+    conductor = str(data.get("conductor") or "").strip()
+    if conductor not in conductores():
+        conductor = ""
+
+    # La hora es la del momento en que se registró, aunque el teléfono lo mande horas
+    # después por falta de señal. Si el dato no es creíble, la hora actual.
+    cuando = datetime.now(_ECUADOR)
+    try:
+        momento = datetime.fromtimestamp(float(data.get("momento")) / 1000, _ECUADOR)
+        if -300 <= (cuando - momento).total_seconds() <= 14 * 86400:
+            cuando = momento
+    except (TypeError, ValueError, OverflowError, OSError):
+        pass
+
+    try:
+        save_no_entregado(job_id, ops, str(data.get("cliente") or "").strip()[:200], motivo, conductor, cuando)
+    except Exception as e:
+        syslog("ERROR", "No se pudo guardar un 'No entregado'", {"ops": ops, "error": str(e)})
+        return jsonify({"ok": False, "error": "No se pudo guardar"}), 503
+    syslog("INFO", "No entregado", {"ops": ops, "motivo": motivo, "conductor": conductor})
+    return jsonify({"ok": True})
 
 
 @app.route("/start_upload", methods=["POST"])
@@ -1486,8 +1554,10 @@ def api_historial_borrar():
         with db() as conn:
             if solo_hoy:
                 deleted = conn.execute("DELETE FROM deliveries WHERE date_key = ?", (hoy_ec(),)).rowcount
+                deleted += conn.execute("DELETE FROM no_entregados WHERE date_key = ?", (hoy_ec(),)).rowcount
             else:
                 deleted = conn.execute("DELETE FROM deliveries").rowcount
+                deleted += conn.execute("DELETE FROM no_entregados").rowcount
     except Exception as e:
         syslog("ERROR", "Error borrando historial", {"error": str(e)})
         return jsonify({"ok": False, "error": str(e)}), 500
@@ -1504,17 +1574,19 @@ def api_historial_data():
                 "SELECT date_key, day_label, time_ec, op, client, photo_count, links_html, webhook_ok, conductor "
                 "FROM deliveries ORDER BY date_key DESC, id DESC"
             ).fetchall()
+            fallidas = conn.execute(
+                "SELECT date_key, day_label, time_ec, op, client, motivo, conductor "
+                "FROM no_entregados ORDER BY date_key DESC, id DESC"
+            ).fetchall()
     except Exception as e:
         syslog("ERROR", "Error leyendo historial DB", {"error": str(e)})
         return jsonify([])
 
     days = {}
-    order_keys = []
     for row in rows:
         dk = row["date_key"]
         if dk not in days:
             days[dk] = {"day_label": row["day_label"], "deliveries": []}
-            order_keys.append(dk)
         days[dk]["deliveries"].append({
             "time": row["time_ec"],
             "op": row["op"],
@@ -1525,7 +1597,16 @@ def api_historial_data():
             "webhook_ok": bool(row["webhook_ok"]),
             "conductor": row["conductor"] or "",
         })
-    return jsonify([days[k] for k in order_keys])
+    for row in fallidas:
+        dia = days.setdefault(row["date_key"], {"day_label": row["day_label"], "deliveries": []})
+        dia.setdefault("no_entregados", []).append({
+            "time": row["time_ec"],
+            "op": row["op"],
+            "client": row["client"],
+            "motivo": row["motivo"],
+            "conductor": row["conductor"] or "",
+        })
+    return jsonify([days[k] for k in sorted(days, reverse=True)])
 
 
 if __name__ == "__main__":
