@@ -333,6 +333,7 @@
       conductor = nombre;
       guardarSesion(nombre);
       mostrarApp();
+      cargarNota();
     }
 
     document.querySelectorAll('[data-nombre]').forEach(btn => btn.addEventListener('click', () => {
@@ -479,9 +480,97 @@
       }
     }
 
+    // ====== Código de la nota de entrega ======
+    // El QR impreso en la nota abre la app con /?op=13709,13710: el cliente y todas sus
+    // OP quedan cargados sin escribir nada.
+    const sinCeros = (n) => soloDigitos(n).replace(/^0+/, '');
+    let opsNota = [...new Set((new URLSearchParams(location.search).get('op') || '')
+      .split(',').map(sinCeros).filter(Boolean))].slice(0, 20);
+    let appLista = false; // el borrador guardado ya se restauró
+
+    // Cada escaneo abre una pestaña nueva y todas comparten el borrador de fotos. Las
+    // anteriores se desocupan para que una foto no termine en el cliente equivocado.
+    const canal = 'BroadcastChannel' in window ? new BroadcastChannel('entregas') : null;
+    if (canal) canal.onmessage = async () => {
+      selectedOrders = [];
+      clientNameRef = null;
+      input.value = '';
+      draftPhotoCount = 0;
+      previewGrid.innerHTML = '';
+      renderOrders();
+      updateSubmitState();
+      bloquearForm();
+      setStatus('Esta entrega continúa en otra pestaña.', 'warn');
+    };
+
+    async function cargarNota() {
+      if (!opsNota.length || !conductor || !appLista) return;
+      const ops = opsNota;
+
+      // Misma nota escaneada otra vez: se sigue con la entrega, sin perder las fotos.
+      if (selectedOrders.some((o) => ops.includes(sinCeros(o.raw)))) {
+        terminarNota();
+        return;
+      }
+      if (draftPhotoCount && !confirm('Tienes ' + draftPhotoCount + (draftPhotoCount === 1 ? ' foto' : ' fotos') +
+          ' sin subir de ' + (clientNameRef || 'otra entrega') + '. ¿Borrar y abrir la nota nueva?')) {
+        terminarNota();
+        return;
+      }
+
+      input.value = ops[0];
+      setStatus('Buscando…');
+      searchBtn.disabled = true;
+      bloquearForm();
+      try {
+        const res = await Promise.all(ops.map((n) => fetchOrderInfo(n)));
+        if (res.some((d) => d.motivo === 'sistema_caido')) {
+          setStatus('Sin conexión con el sistema. Espera unos minutos y toca Buscar.', 'warn');
+          return;
+        }
+        const ok = res.map((d, i) => ({ d, n: ops[i] })).filter((x) => x.d.success);
+        if (!ok.length) {
+          setStatus('No existe la orden OP-' + ops[0] + '. Revisa el número.', 'bad');
+          opsNota = [];
+          return;
+        }
+        const cliente = ok[0].d.client_name;
+        const mismas = ok.filter((x) => x.d.client_name === cliente);
+
+        await UploadQueue.clearDraft();
+        selectedOrders = mismas.map(({ d, n }) => ({
+          raw: n, op: d.op, name: d.name, client_name: d.client_name, has_delivery_url: d.has_delivery_url,
+        }));
+        clientNameRef = cliente;
+        setStatus('');
+        await renderPreviewFromDraft();
+        renderOrders();
+        habilitarForm();
+        terminarNota();
+
+        const fuera = ops.filter((n) => !mismas.some((x) => x.n === n));
+        if (fuera.length) showToast('Revisa la nota: no se pudo agregar OP-' + fuera.join(', OP-') + '.', 7000);
+      } catch (e) {
+        // opsNota se conserva: "Buscar" vuelve a intentar con todas las OP de la nota.
+        setStatus('No se pudo consultar la nota. Revisa la señal y toca Buscar.', 'bad');
+      } finally {
+        searchBtn.disabled = false;
+      }
+    }
+
+    function terminarNota() {
+      opsNota = [];
+      history.replaceState(null, '', '/'); // recargar no vuelve a abrir la misma nota
+      if (canal) canal.postMessage('otra-pestana');
+    }
+
     async function buscarOrdenPrimera() {
       const num = soloDigitos(input.value);
       if (!num) { setStatus('Escribe el número de la orden.', 'bad'); return; }
+      if (opsNota.length) {
+        if (sinCeros(num) === opsNota[0]) return cargarNota();
+        opsNota = [];
+      }
 
       setStatus('Buscando…');
       searchBtn.disabled = true;
@@ -1021,6 +1110,8 @@
         habilitarForm();
       }
       await renderPreviewFromDraft();
+      appLista = true;
+      cargarNota();
       await refreshQueuePanel();
       setInterval(refreshQueuePanel, 4000);
 
