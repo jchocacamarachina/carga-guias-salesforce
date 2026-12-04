@@ -229,11 +229,11 @@ SF_SECURITY_TOKEN = os.environ.get("SF_SECURITY_TOKEN")
 MAKE_WEBHOOK_URL = os.environ.get("MAKE_WEBHOOK_URL")
 
 # Conductores del transporte propio que inician sesión en la app de entregas.
-# Formato: CONDUCTORES_PIN="César:1234,Darwin:5678,SISTEMAS:0000". Si la variable no está, la app
+# Formato: CONDUCTORES_PIN="César:1234,Darwin:5678,Sistemas:0000". Si la variable no está, la app
 # muestra los nombres por defecto y no pide PIN: así un deploy sin configurarla no deja
 # a nadie sin poder registrar entregas.
-# SISTEMAS: usuario para pruebas, así sus entregas se distinguen en el historial.
-_CONDUCTORES_DEFAULT = ("César", "Darwin", "SISTEMAS")
+# Sistemas: usuario para pruebas, así sus entregas se distinguen en el historial.
+_CONDUCTORES_DEFAULT = ("César", "Darwin", "Sistemas")
 
 
 def conductores() -> dict:
