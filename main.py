@@ -268,6 +268,15 @@ def require_admin_key(f):
 SF_USER = os.environ.get("SF_USER")
 SF_PASS = os.environ.get("SF_PASS")
 SF_SECURITY_TOKEN = os.environ.get("SF_SECURITY_TOKEN")
+# Login por OAuth (client credentials) con una app conectada de Salesforce. Si están
+# las dos, se usa esto en vez de usuario + contraseña + token: Salesforce puede
+# bloquear el login SOAP ("requiere el permiso Use Any API Auth"), y OAuth no
+# depende de la contraseña de nadie. SF_DOMAIN es el Mi dominio sin ".salesforce.com".
+SF_CONSUMER_KEY = os.environ.get("SF_CONSUMER_KEY")
+SF_CONSUMER_SECRET = os.environ.get("SF_CONSUMER_SECRET")
+SF_DOMAIN = os.environ.get("SF_DOMAIN", "camaraecuadorshanghaichina.my")
+SF_OAUTH = bool(SF_CONSUMER_KEY and SF_CONSUMER_SECRET)
+SF_CUENTA = "app conectada (OAuth)" if SF_OAUTH else SF_USER
 
 MAKE_WEBHOOK_URL = os.environ.get("MAKE_WEBHOOK_URL")
 
@@ -417,14 +426,18 @@ def get_sf(forzar: bool = False):
                 return None
 
         try:
-            _sf = Salesforce(username=SF_USER, password=SF_PASS, security_token=SF_SECURITY_TOKEN,
-                             session=_SesionConTimeout())
+            if SF_OAUTH:
+                _sf = Salesforce(consumer_key=SF_CONSUMER_KEY, consumer_secret=SF_CONSUMER_SECRET,
+                                 domain=SF_DOMAIN, session=_SesionConTimeout())
+            else:
+                _sf = Salesforce(username=SF_USER, password=SF_PASS, security_token=SF_SECURITY_TOKEN,
+                                 session=_SesionConTimeout())
             _sf_last_ok = time.time()
             _sf_last_error = None
             _sf_last_fail = 0
             _sf_fallos_seguidos = 0
             _sf_verificado = True
-            syslog("INFO", "Salesforce conectado correctamente", {"user": SF_USER})
+            syslog("INFO", "Salesforce conectado correctamente", {"user": SF_CUENTA})
             return _sf
         except Exception as e:
             _sf = None
@@ -433,14 +446,14 @@ def get_sf(forzar: bool = False):
             _sf_fallos_seguidos += 1
             _sf_verificado = True
             syslog("CRITICAL", f"Error conectando a Salesforce: {e}", {
-                "user": SF_USER,
+                "user": SF_CUENTA,
                 "fallos_seguidos": _sf_fallos_seguidos,
                 "proximo_intento_en_seg": int(_sf_espera_actual()),
             })
             notify_alert(
                 "salesforce_caido",
                 "Salesforce no responde",
-                f"No se pudo conectar con el usuario {SF_USER}. Las entregas quedan en cola "
+                f"No se pudo conectar con {SF_CUENTA}. Las entregas quedan en cola "
                 f"en los teléfonos y no se registran. Error: {e}",
             )
             return None
@@ -457,7 +470,7 @@ def verificar_salesforce_en_segundo_plano():
     Sin credenciales configuradas no se intenta nada: /health ya reporta eso aparte,
     y así los tests no salen a la red al importar el módulo.
     """
-    if not (SF_USER and SF_PASS):
+    if not (SF_OAUTH or (SF_USER and SF_PASS)):
         return
 
     # Una verificación a la vez: /health la pide en cada ping mientras el estado no sea
@@ -1435,8 +1448,10 @@ def _resumen_salud() -> tuple[dict, bool]:
         verificar_salesforce_en_segundo_plano()
 
     # Configuración: si falta una credencial, las entregas van a fallar.
+    credenciales_sf = () if SF_OAUTH else (
+        ("SF_USER", SF_USER), ("SF_PASS", SF_PASS), ("SF_SECURITY_TOKEN", SF_SECURITY_TOKEN))
     faltantes = [nombre for nombre, valor in (
-        ("SF_USER", SF_USER), ("SF_PASS", SF_PASS), ("SF_SECURITY_TOKEN", SF_SECURITY_TOKEN),
+        *credenciales_sf,
         ("IMGBB_API_KEY", IMGBB_API_KEY), ("MAKE_WEBHOOK_URL", MAKE_WEBHOOK_URL),
     ) if not valor]
     checks["config"] = "ok" if not faltantes else f"faltan: {', '.join(faltantes)}"
@@ -1509,11 +1524,11 @@ def reconectar_salesforce():
     """
     cliente = get_sf(forzar=True)
     if cliente is not None:
-        return jsonify({"ok": True, "mensaje": "Conectado a Salesforce", "user": SF_USER})
+        return jsonify({"ok": True, "mensaje": "Conectado a Salesforce", "user": SF_CUENTA})
     return jsonify({
         "ok": False,
         "error": _sf_last_error or "No se pudo conectar",
-        "user": SF_USER,
+        "user": SF_CUENTA,
     }), 503
 
 
