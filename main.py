@@ -48,6 +48,11 @@ DB_PATH = os.environ.get("DB_PATH", "./entregas.db")
 # dependen de esto. Antes se definía a mitad del archivo, después de las funciones
 # que lo usaban, y solo funcionaba porque se ejecutan en runtime.
 _ECUADOR = timezone(timedelta(hours=-5))
+
+# Fecha de entrega al cliente en Orden_Proveedor__c: el campo viejo es texto
+# enriquecido y no se puede convertir a fecha, así que se creó uno Fecha/Hora aparte.
+CAMPO_FECHA_TEXTO = "Fecha_de_Entrega_a_Cliente__c"
+CAMPO_FECHA_HORA = "Fecha_y_Hora_Entrega_Cliente__c"
 _MESES_FULL = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
                "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"]
 _DIAS_FULL = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
@@ -70,11 +75,8 @@ def ahora_ec_iso() -> str:
 _FOTO_TS = re.compile(r"foto_(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z")
 
 
-def hora_foto_ec(filenames) -> str | None:
-    """Hora de la última foto tomada, en hora Ecuador: 'dd-mm-aaaa HH:MM:SS'.
-
-    None si ningún nombre trae la hora (no se inventa una con la hora del servidor).
-    """
+def _ultima_toma(filenames) -> datetime | None:
+    """Hora UTC de la última foto tomada. None si ningún nombre trae la hora."""
     tomas = []
     for name in filenames:
         m = _FOTO_TS.search(name or "")
@@ -85,9 +87,48 @@ def hora_foto_ec(filenames) -> str | None:
             tomas.append(datetime(y, mo, d, h, mi, s, ms * 1000, tzinfo=timezone.utc))
         except ValueError:
             continue
-    if not tomas:
+    return max(tomas) if tomas else None
+
+
+def hora_foto_ec(filenames) -> str | None:
+    """Hora de la última foto tomada, en hora Ecuador: 'dd-mm-aaaa HH:MM:SS'.
+
+    Es el formato del campo viejo Fecha_de_Entrega_a_Cliente__c (texto enriquecido).
+    None si ningún nombre trae la hora (no se inventa una con la hora del servidor).
+    """
+    toma = _ultima_toma(filenames)
+    return toma.astimezone(_ECUADOR).strftime("%d-%m-%Y %H:%M:%S") if toma else None
+
+
+def _fecha_hora_sf(dt: datetime) -> str:
+    """Datetime con zona -> formato Fecha/Hora de la API de Salesforce (UTC)."""
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+
+def hora_foto_sf(filenames) -> str | None:
+    """Hora de la última foto para Fecha_y_Hora_Entrega_Cliente__c (Fecha/Hora).
+
+    Salesforce guarda las Fecha/Hora en UTC y las muestra en la zona de cada usuario.
+    """
+    toma = _ultima_toma(filenames)
+    return _fecha_hora_sf(toma) if toma else None
+
+
+# Valores del campo viejo: '30-11-2026 21:38:27' en hora Ecuador, a veces envuelto en
+# HTML porque el campo es texto enriquecido (<p>30-11-2026 21:38:27</p>).
+_TEXTO_FECHA_EC = re.compile(r"(\d{2})-(\d{2})-(\d{4})\s+(\d{2}):(\d{2}):(\d{2})")
+
+
+def texto_entrega_a_sf(texto: str | None) -> str | None:
+    """Valor del campo viejo -> Fecha/Hora de Salesforce. None si no se reconoce."""
+    m = _TEXTO_FECHA_EC.search(re.sub(r"<[^>]+>", " ", texto or ""))
+    if not m:
         return None
-    return max(tomas).astimezone(_ECUADOR).strftime("%d-%m-%Y %H:%M:%S")
+    d, mo, y, h, mi, s = (int(x) for x in m.groups())
+    try:
+        return _fecha_hora_sf(datetime(y, mo, d, h, mi, s, tzinfo=_ECUADOR))
+    except ValueError:
+        return None
 
 
 def _secret_ok(provided: str | None, expected: str | None) -> bool:
@@ -675,9 +716,11 @@ def process_upload(job_id: str, order_numbers_raw: list[str], files_payload: lis
             )
             return _fail(msg)
 
-        # Fecha de entrega al cliente = hora de la última foto, en hora Ecuador.
-        # Fecha_de_Entrega_a_Cliente__c es un campo de texto en Salesforce.
+        # Fecha de entrega al cliente = hora de la última foto.
+        # Fecha_de_Entrega_a_Cliente__c es el campo viejo (texto, hora Ecuador);
+        # Fecha_y_Hora_Entrega_Cliente__c es el nuevo (Fecha/Hora, UTC).
         fecha_entrega = hora_foto_ec(f["filename"] for f in files_payload)
+        fecha_hora_entrega = hora_foto_sf(f["filename"] for f in files_payload)
         if not fecha_entrega:
             syslog("WARNING", f"[job:{job_id}] Ninguna foto trae la hora de la toma; "
                    "Fecha_de_Entrega_a_Cliente__c no se llena",
@@ -696,8 +739,29 @@ def process_upload(job_id: str, order_numbers_raw: list[str], files_payload: lis
                 )
                 campos = {"Link_Guia_de_Entrega__c": links_html}
                 if fecha_entrega:
-                    campos["Fecha_de_Entrega_a_Cliente__c"] = fecha_entrega
-                sf_active.Orden_Proveedor__c.update(order["record_id"], campos)
+                    campos[CAMPO_FECHA_TEXTO] = fecha_entrega
+                if fecha_hora_entrega:
+                    campos[CAMPO_FECHA_HORA] = fecha_hora_entrega
+                try:
+                    sf_active.Orden_Proveedor__c.update(order["record_id"], campos)
+                except Exception as e:
+                    # Si el campo nuevo no es editable para este usuario (permisos de
+                    # campo) o cambió de nombre, la entrega no debe caerse por eso:
+                    # se guarda sin él y queda el error a la vista.
+                    if CAMPO_FECHA_HORA not in campos or CAMPO_FECHA_HORA not in str(e):
+                        raise
+                    syslog("ERROR", f"[job:{job_id}] Salesforce rechazó {CAMPO_FECHA_HORA}; "
+                           "se guarda la entrega sin ese campo",
+                           {"op": order["op"], "error": str(e)})
+                    notify_alert(
+                        "campo_fecha_hora",
+                        f"Salesforce rechaza {CAMPO_FECHA_HORA}",
+                        "Las entregas se guardan, pero sin la Fecha/Hora de entrega. Revisar "
+                        "que el usuario de la integración tenga permiso de edición sobre el "
+                        f"campo. Error: {e}",
+                    )
+                    campos.pop(CAMPO_FECHA_HORA)
+                    sf_active.Orden_Proveedor__c.update(order["record_id"], campos)
                 results_per_order.append({
                     "order_id": order["record_id"],
                     "order_number": order["op"],
@@ -1451,6 +1515,69 @@ def reconectar_salesforce():
         "error": _sf_last_error or "No se pudo conectar",
         "user": SF_USER,
     }), 503
+
+
+@app.route("/admin/migrar-fecha-entrega")
+@require_admin
+def migrar_fecha_entrega():
+    """Copia Fecha_de_Entrega_a_Cliente__c (texto) a Fecha_y_Hora_Entrega_Cliente__c.
+
+    Sin ?aplicar=1 solo informa qué haría. Solo toca OP con el campo nuevo vacío, así
+    que se puede repetir sin pisar nada. Va por la conexión del servidor porque las
+    credenciales locales no siempre sirven.
+    """
+    aplicar = request.args.get("aplicar") == "1"
+    sf_cli = get_sf()
+    if sf_cli is None:
+        return jsonify({"ok": False, "error": _sf_last_error or "Salesforce no disponible"}), 503
+
+    # Un campo de texto enriquecido no se puede filtrar en el WHERE: se filtra aquí.
+    registros = sf_cli.query_all(
+        f"SELECT Id, Name, {CAMPO_FECHA_TEXTO} FROM Orden_Proveedor__c "
+        f"WHERE {CAMPO_FECHA_HORA} = null"
+    )["records"]
+
+    a_copiar, no_reconocidos = [], []
+    for r in registros:
+        texto = r.get(CAMPO_FECHA_TEXTO)
+        if not texto or not texto.strip():
+            continue
+        valor = texto_entrega_a_sf(texto)
+        if valor:
+            a_copiar.append({"Id": r["Id"], "op": r["Name"], "texto": texto, "valor": valor})
+        else:
+            no_reconocidos.append({"op": r["Name"], "texto": texto})
+
+    resultado = {
+        "ok": True,
+        "aplicado": aplicar,
+        "a_copiar": len(a_copiar),
+        "no_reconocidos": no_reconocidos,
+        "muestra": [{k: x[k] for k in ("op", "texto", "valor")} for x in a_copiar[:10]],
+    }
+    if not aplicar:
+        return jsonify(resultado)
+
+    errores = []
+    for i in range(0, len(a_copiar), 200):
+        lote = a_copiar[i:i + 200]
+        respuesta = sf_cli.restful("composite/sobjects", method="PATCH", json={
+            "allOrNone": False,
+            "records": [{"attributes": {"type": "Orden_Proveedor__c"}, "Id": x["Id"],
+                         CAMPO_FECHA_HORA: x["valor"]} for x in lote],
+        })
+        for x, res in zip(lote, respuesta):
+            if not res.get("success"):
+                errores.append({"op": x["op"], "error": res.get("errors")})
+
+    resultado["copiados"] = len(a_copiar) - len(errores)
+    resultado["errores"] = errores
+    resultado["ok"] = not errores
+    syslog("INFO" if not errores else "ERROR", "Migración de fecha de entrega", {
+        "copiados": resultado["copiados"], "errores": len(errores),
+        "no_reconocidos": len(no_reconocidos),
+    })
+    return jsonify(resultado)
 
 
 @app.route("/health/probar-alerta")

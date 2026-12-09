@@ -355,6 +355,59 @@ def test_hora_foto_ec_sin_hora_devuelve_none(app_mod):
     assert app_mod.hora_foto_ec(["IMG_1234.jpg", "", None]) is None
 
 
+# ---------- Fecha_y_Hora_Entrega_Cliente__c (Fecha/Hora) ----------
+def test_hora_foto_sf_queda_en_utc(app_mod):
+    nombres = ["foto_2026-11-25T03-10-00-000Z.jpg", "foto_2026-11-25T02-00-00-000Z.jpg"]
+    assert app_mod.hora_foto_sf(nombres) == "2026-11-25T03:10:00.000Z"
+    assert app_mod.hora_foto_sf(["IMG_1.jpg"]) is None
+
+
+def test_texto_entrega_a_sf(app_mod):
+    # 21:38:27 en Ecuador = 02:38:27 UTC del día siguiente
+    assert app_mod.texto_entrega_a_sf("30-11-2026 21:38:27") == "2026-12-01T02:38:27.000Z"
+    assert app_mod.texto_entrega_a_sf("<p>30-11-2026 21:38:27</p>") == "2026-12-01T02:38:27.000Z"
+    assert app_mod.texto_entrega_a_sf("entregado") is None
+    assert app_mod.texto_entrega_a_sf("31-02-2026 10:00:00") is None
+    assert app_mod.texto_entrega_a_sf(None) is None
+
+
+class _SFMigracion:
+    def __init__(self, registros):
+        self.registros = registros
+        self.enviados = []
+
+    def query_all(self, soql):
+        assert "Fecha_y_Hora_Entrega_Cliente__c = null" in soql
+        return {"records": self.registros}
+
+    def restful(self, path, method=None, json=None):
+        assert path == "composite/sobjects" and method == "PATCH"
+        self.enviados.extend(json["records"])
+        return [{"success": True} for _ in json["records"]]
+
+
+def test_migrar_fecha_entrega(client, app_mod, monkeypatch):
+    sf = _SFMigracion([
+        {"Id": "a1", "Name": "OP-1", "Fecha_de_Entrega_a_Cliente__c": "30-11-2026 21:38:27"},
+        {"Id": "a2", "Name": "OP-2", "Fecha_de_Entrega_a_Cliente__c": None},
+        {"Id": "a3", "Name": "OP-3", "Fecha_de_Entrega_a_Cliente__c": "ayer"},
+    ])
+    monkeypatch.setattr(app_mod, "get_sf", lambda *a, **k: sf)
+    h = {"X-Admin-Token": "token-de-prueba"}
+
+    prueba = client.get("/admin/migrar-fecha-entrega", headers=h).get_json()
+    assert prueba["aplicado"] is False and prueba["a_copiar"] == 1
+    assert prueba["no_reconocidos"] == [{"op": "OP-3", "texto": "ayer"}]
+    assert sf.enviados == []
+
+    real = client.get("/admin/migrar-fecha-entrega?aplicar=1", headers=h).get_json()
+    assert real["ok"] and real["copiados"] == 1
+    assert sf.enviados[0]["Id"] == "a1"
+    assert sf.enviados[0]["Fecha_y_Hora_Entrega_Cliente__c"] == "2026-12-01T02:38:27.000Z"
+
+    assert client.get("/admin/migrar-fecha-entrega").status_code == 403
+
+
 # ---------- /propuesta ----------
 def test_propuesta_responde_sin_tocar_salesforce(client):
     r = client.get("/propuesta")
@@ -374,7 +427,7 @@ def test_propuesta_responde_sin_tocar_salesforce(client):
 # ---------- Conductores: inicio de sesión y quién entregó ----------
 def test_conductores_por_defecto_sin_pin(app_mod, monkeypatch):
     monkeypatch.delenv("CONDUCTORES_PIN", raising=False)
-    assert app_mod.conductores() == {"César": None, "Darwin": None, "SISTEMAS": None}
+    assert app_mod.conductores() == {"César": None, "Darwin": None, "Sistemas": None}
 
 
 def test_conductores_lee_los_pins(app_mod, monkeypatch):
@@ -385,7 +438,7 @@ def test_conductores_lee_los_pins(app_mod, monkeypatch):
 def test_index_muestra_los_conductores(client, monkeypatch):
     monkeypatch.delenv("CONDUCTORES_PIN", raising=False)
     html = client.get("/").get_data(as_text=True)
-    assert 'data-nombre="César"' in html and 'data-nombre="Darwin"' in html and 'data-nombre="SISTEMAS"' in html
+    assert 'data-nombre="César"' in html and 'data-nombre="Darwin"' in html and 'data-nombre="Sistemas"' in html
     assert 'data-pin="no"' in html
 
 
