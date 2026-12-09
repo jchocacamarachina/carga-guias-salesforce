@@ -1,0 +1,283 @@
+{% extends "base.html" %}
+
+{% block title %}Lista del día{% endblock %}
+{% block body_class %}bg-gray-50 min-h-screen{% endblock %}
+
+{% block head %}
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  .ld-wrap { max-width: 56rem; margin: 0 auto; padding: 1rem; }
+  .ld-top { background:#fff; border-bottom:1px solid #e5e7eb; position:sticky; top:0; z-index:10; }
+  .ld-top .ld-wrap { display:flex; align-items:center; justify-content:space-between; gap:.75rem; flex-wrap:wrap; padding-top:.75rem; padding-bottom:.75rem; }
+  .ld-h1 { font-size:1.125rem; font-weight:700; color:#1f2937; margin:0; }
+  .ld-sub { font-size:.75rem; color:#6b7280; margin:0; }
+  .ld-fecha { display:flex; align-items:center; gap:.375rem; }
+  .ld-btn { border:1px solid #d1d5db; background:#fff; border-radius:.5rem; padding:.45rem .75rem; font-size:.875rem; cursor:pointer; color:#374151; }
+  .ld-btn:hover { background:#f3f4f6; }
+  .ld-btn-pri { background:#2563eb; border-color:#2563eb; color:#fff; font-weight:600; }
+  .ld-btn-pri:hover { background:#1d4ed8; }
+  .ld-btn:disabled { opacity:.5; cursor:default; }
+  .ld-in { border:1px solid #d1d5db; border-radius:.5rem; padding:.4rem .5rem; font-size:.875rem; }
+  .ld-tiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.5rem; margin:1rem 0; }
+  @media (max-width:560px){ .ld-tiles { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+  .ld-tile { background:#fff; border:1px solid #e5e7eb; border-radius:.75rem; padding:.75rem; }
+  .ld-tile b { display:block; font-size:1.5rem; color:#111827; font-variant-numeric:tabular-nums; }
+  .ld-tile span { font-size:.75rem; color:#6b7280; }
+  .ld-card { background:#fff; border:1px solid #e5e7eb; border-radius:.75rem; margin-bottom:1rem; overflow:hidden; }
+  .ld-card h2 { font-size:.95rem; font-weight:700; color:#1f2937; margin:0; }
+  .ld-card-h { padding:.75rem 1rem; border-bottom:1px solid #f3f4f6; display:flex; justify-content:space-between; gap:.5rem; flex-wrap:wrap; align-items:baseline; }
+  .ld-card-h small { color:#6b7280; font-size:.75rem; }
+  .ld-row { display:flex; gap:.75rem; padding:.6rem 1rem; border-bottom:1px solid #f3f4f6; align-items:flex-start; }
+  .ld-row:last-child { border-bottom:0; }
+  .ld-row .ld-main { flex:1; min-width:0; }
+  .ld-cli { font-weight:600; color:#111827; font-size:.875rem; }
+  .ld-det { color:#6b7280; font-size:.75rem; margin-top:.125rem; }
+  .ld-st { font-size:.75rem; font-weight:600; border-radius:999px; padding:.15rem .6rem; white-space:nowrap; }
+  .st-entregado { background:#dcfce7; color:#166534; }
+  .st-entregado_despues { background:#e0f2fe; color:#075985; }
+  .st-no_entregado { background:#fee2e2; color:#991b1b; }
+  .st-sin_registro { background:#f3f4f6; color:#4b5563; }
+  .ld-sec { font-size:.75rem; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:#6b7280; margin:1.5rem 0 .5rem; }
+  .ld-empty { color:#6b7280; font-size:.875rem; padding:1rem; text-align:center; background:#fff; border:1px dashed #d1d5db; border-radius:.75rem; }
+  .ld-carga { background:#eff6ff; border:1px solid #bfdbfe; border-radius:.75rem; padding:1rem; margin-top:1rem; }
+  .ld-carga p { margin:.25rem 0 .75rem; font-size:.8rem; color:#1e3a8a; }
+  .ld-prev label { display:flex; gap:.5rem; align-items:center; font-size:.85rem; }
+  .ld-prev .ld-card-h { background:#f9fafb; }
+  .ld-fila-off { opacity:.55; text-decoration:line-through; }
+  .ld-msg { font-size:.85rem; margin-top:.5rem; }
+  .ld-msg.err { color:#b91c1c; }
+  .ld-msg.ok { color:#166534; }
+</style>
+{% endblock %}
+
+{% block content %}
+  <header class="ld-top">
+    <div class="ld-wrap">
+      <div>
+        <h1 class="ld-h1">Lista del día</h1>
+        <p class="ld-sub">Lo programado contra lo que registraron los conductores</p>
+      </div>
+      <div class="ld-fecha">
+        <button class="ld-btn" onclick="moverDia(-1)" aria-label="Día anterior">←</button>
+        <input type="date" id="fecha" class="ld-in" value="{{ hoy }}" onchange="cargarCierre()" />
+        <button class="ld-btn" onclick="moverDia(1)" aria-label="Día siguiente">→</button>
+        <a class="ld-btn" href="/historial" style="text-decoration:none">Historial</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="ld-wrap">
+    {% if puede_cargar %}
+    <section class="ld-carga">
+      <strong style="font-size:.9rem;color:#1e3a8a">Cargar lista</strong>
+      <p>Descarga el Sheet del contenedor como Excel (.xlsx) y súbelo aquí. Se lee la hoja «Resumen por transporte»; revisas y guardas.</p>
+      <input type="file" id="archivo" accept=".xlsx" class="ld-in" />
+      <button class="ld-btn ld-btn-pri" id="btn-leer" onclick="leerArchivo()">Leer</button>
+      <div id="msg-carga" class="ld-msg"></div>
+      <div id="preview" class="ld-prev" style="margin-top:.75rem"></div>
+    </section>
+    {% endif %}
+
+    <div id="cierre"></div>
+    <div id="pendientes"></div>
+  </main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const ADMIN_KEY = {{ (admin_key or "") | tojson }};
+  const HOY = {{ hoy | tojson }};
+  const ESTADO = {
+    entregado: 'Entregado', entregado_despues: 'Entregado después',
+    no_entregado: 'No entregado', sin_registro: 'Sin registro'
+  };
+  let lectura = null;
+
+  function fmtFecha(iso) {
+    const [y, m, d] = iso.split('-').map(Number);
+    const f = new Date(y, m - 1, d);
+    return f.toLocaleDateString('es-EC', { weekday: 'long', day: 'numeric', month: 'long' });
+  }
+  function moverDia(n) {
+    const el = document.getElementById('fecha');
+    const [y, m, d] = el.value.split('-').map(Number);
+    const f = new Date(y, m - 1, d + n);
+    el.value = f.getFullYear() + '-' + String(f.getMonth() + 1).padStart(2, '0') + '-' + String(f.getDate()).padStart(2, '0');
+    cargarCierre();
+  }
+  function headers(extra) {
+    const h = Object.assign({}, extra || {});
+    if (ADMIN_KEY) h['X-Admin-Key'] = ADMIN_KEY;
+    return h;
+  }
+  function num(v, suf) { return v == null ? '' : (Math.round(v * 100) / 100) + (suf || ''); }
+
+  function detalleEstado(c) {
+    if (c.estado === 'entregado') return c.hora + (c.por ? ' · ' + c.por : '') + (c.ops && c.ops.length ? ' · OP ' + c.ops.join(', ') : '');
+    if (c.estado === 'no_entregado') return c.motivo + ' · ' + c.hora + (c.por ? ' · ' + c.por : '');
+    if (c.estado === 'entregado_despues') return fmtFecha(c.fecha) + ' ' + c.hora + (c.por ? ' · ' + c.por : '');
+    return '';
+  }
+
+  async function cargarCierre() {
+    const fecha = document.getElementById('fecha').value || HOY;
+    const box = document.getElementById('cierre');
+    box.innerHTML = '<p class="ld-sub" style="margin-top:1rem">Cargando…</p>';
+    try {
+      const r = await fetch('/api/lista/cierre?fecha=' + encodeURIComponent(fecha));
+      const d = await r.json();
+      if (!d.ok) throw new Error(d.error || 'Error');
+      const s = d.resumen;
+      let h = '<div class="ld-sec">' + esc(fmtFecha(d.fecha)) + '</div>';
+      h += '<div class="ld-tiles">'
+        + '<div class="ld-tile"><b>' + s.programados + '</b><span>Programados</span></div>'
+        + '<div class="ld-tile"><b>' + s.entregado + '</b><span>Entregados</span></div>'
+        + '<div class="ld-tile"><b>' + s.no_entregado + '</b><span>No entregados</span></div>'
+        + '<div class="ld-tile"><b>' + s.sin_registro + '</b><span>Sin registro</span></div></div>';
+      if (!d.salidas.length) {
+        h += '<div class="ld-empty">No hay lista cargada para este día.</div>';
+      }
+      for (const sal of d.salidas) {
+        const m3 = sal.clientes.reduce((a, c) => a + (c.m3 || 0), 0);
+        h += '<div class="ld-card"><div class="ld-card-h"><h2>' + esc(sal.salida) + '</h2><small>'
+          + sal.clientes.length + ' clientes · ' + num(m3, ' m³') + (sal.placa ? ' · ' + esc(sal.placa) : '') + '</small></div>';
+        for (const c of sal.clientes) {
+          const det = [c.contenedor ? 'C' + c.contenedor : '', c.sector, c.bultos != null ? num(c.bultos, ' bultos') : ''].filter(Boolean).join(' · ');
+          const est = detalleEstado(c);
+          h += '<div class="ld-row"><div class="ld-main"><div class="ld-cli">' + esc(c.cliente) + '</div>'
+            + '<div class="ld-det">' + esc(det) + (est ? '<br>' + esc(est) : '') + '</div></div>'
+            + '<span class="ld-st st-' + c.estado + '">' + ESTADO[c.estado] + '</span></div>';
+        }
+        h += '</div>';
+      }
+      if (d.fuera_de_lista.length) {
+        h += '<div class="ld-sec">Registrado y no estaba en la lista</div><div class="ld-card">';
+        for (const e of d.fuera_de_lista) {
+          h += '<div class="ld-row"><div class="ld-main"><div class="ld-cli">' + esc(e.cliente) + '</div><div class="ld-det">OP '
+            + esc(e.op) + ' · ' + esc(e.hora) + (e.por ? ' · ' + esc(e.por) : '') + '</div></div>'
+            + '<span class="ld-st st-' + (e.motivo ? 'no_entregado' : 'entregado') + '">'
+            + (e.motivo ? 'No entregado: ' + esc(e.motivo) : 'Entregado') + '</span></div>';
+        }
+        h += '</div>';
+      }
+      box.innerHTML = h;
+    } catch (e) {
+      box.innerHTML = '<div class="ld-empty">No se pudo cargar: ' + esc(e.message) + '</div>';
+    }
+  }
+
+  async function cargarPendientes() {
+    const box = document.getElementById('pendientes');
+    try {
+      const r = await fetch('/api/lista/pendientes');
+      const d = await r.json();
+      if (!d.ok || !d.pendientes.length) { box.innerHTML = ''; return; }
+      let h = '<div class="ld-sec">Pendientes de días anteriores (' + d.pendientes.length + ')</div><div class="ld-card">';
+      for (const p of d.pendientes) {
+        h += '<div class="ld-row"><div class="ld-main"><div class="ld-cli">' + esc(p.cliente) + '</div><div class="ld-det">'
+          + esc([p.contenedor ? 'C' + p.contenedor : '', p.sector].filter(Boolean).join(' · ')) + '<br>Programado ' + esc(fmtFecha(p.fecha))
+          + ' · hace ' + p.dias + (p.dias === 1 ? ' día' : ' días') + '</div></div>'
+          + '<span class="ld-st st-' + (p.motivo ? 'no_entregado' : 'sin_registro') + '">'
+          + (p.motivo ? esc(p.motivo) : 'Sin registro') + '</span></div>';
+      }
+      box.innerHTML = h + '</div>';
+    } catch (e) { box.innerHTML = ''; }
+  }
+
+  // --- Carga de la lista ---
+  function msgCarga(t, tipo) {
+    const el = document.getElementById('msg-carga');
+    el.className = 'ld-msg ' + (tipo || '');
+    el.textContent = t;
+  }
+
+  async function leerArchivo() {
+    const f = document.getElementById('archivo').files[0];
+    if (!f) { msgCarga('Elige el archivo .xlsx', 'err'); return; }
+    const btn = document.getElementById('btn-leer');
+    btn.disabled = true; msgCarga('Leyendo…');
+    try {
+      const fd = new FormData(); fd.append('archivo', f);
+      const r = await fetch('/api/lista/leer', { method: 'POST', body: fd, headers: headers() });
+      if (r.status === 403) throw new Error('Clave de acceso incorrecta');
+      const d = await r.json();
+      if (!d.ok) throw new Error(d.error);
+      lectura = d;
+      pintarPreview();
+      msgCarga(d.salidas.length + ' salidas encontradas. Marca las que quieres guardar.');
+    } catch (e) {
+      msgCarga(e.message, 'err');
+    } finally { btn.disabled = false; }
+  }
+
+  function filasElegidas(s, i) {
+    const solo = document.getElementById('solo-' + i);
+    return solo && solo.checked ? s.filas.filter(f => f.pintada) : s.filas;
+  }
+
+  function pintarPreview() {
+    // Por defecto se marcan las salidas de ayer en adelante: el Sheet acumula
+    // todas las salidas del contenedor y las viejas ya se cargaron antes.
+    const ayer = new Date(); ayer.setDate(ayer.getDate() - 1);
+    const minimo = ayer.toISOString().slice(0, 10);
+    let h = '';
+    lectura.salidas.forEach((s, i) => {
+      const marcada = s.fecha >= minimo;
+      h += '<div class="ld-card"><div class="ld-card-h"><label><input type="checkbox" id="sal-' + i + '"'
+        + (marcada ? ' checked' : '') + '> <b>' + esc(s.titulo) + '</b></label><small>'
+        + esc(fmtFecha(s.fecha)) + ' · <span id="cnt-' + i + '"></span></small></div>';
+      if (s.pintadas > 0 && s.pintadas < s.filas.length) {
+        h += '<div style="padding:.5rem 1rem;border-bottom:1px solid #f3f4f6"><label><input type="checkbox" id="solo-' + i + '"'
+          + (s.sugerir_pintadas ? ' checked' : '') + ' onchange="contar(' + i + ')"> Solo filas pintadas ('
+          + s.pintadas + ' de ' + s.filas.length + ')</label></div>';
+      }
+      h += '<div id="filas-' + i + '"></div></div>';
+    });
+    if (lectura.sin_fecha.length) {
+      h += '<p class="ld-sub">Bloques sin fecha que no se cargan: ' + esc(lectura.sin_fecha.map(x => x.titulo).join(' · ')) + '</p>';
+    }
+    h += '<button class="ld-btn ld-btn-pri" id="btn-guardar" onclick="guardar()">Guardar lista</button>';
+    document.getElementById('preview').innerHTML = h;
+    lectura.salidas.forEach((s, i) => contar(i));
+  }
+
+  function contar(i) {
+    const s = lectura.salidas[i];
+    const elegidas = new Set(filasElegidas(s, i));
+    document.getElementById('cnt-' + i).textContent = elegidas.size + ' clientes';
+    document.getElementById('filas-' + i).innerHTML = s.filas.map(f =>
+      '<div class="ld-row' + (elegidas.has(f) ? '' : ' ld-fila-off') + '"><div class="ld-main"><div class="ld-cli">'
+      + esc(f.cliente) + '</div><div class="ld-det">' + esc([f.contenedor ? 'C' + f.contenedor : '', f.sector, num(f.m3, ' m³')].filter(Boolean).join(' · '))
+      + '</div></div></div>').join('');
+  }
+
+  async function guardar() {
+    const salidas = [];
+    lectura.salidas.forEach((s, i) => {
+      if (!document.getElementById('sal-' + i).checked) return;
+      salidas.push({ fecha: s.fecha, titulo: s.titulo, conductor: s.conductor, placa: s.placa, filas: filasElegidas(s, i) });
+    });
+    if (!salidas.length) { msgCarga('No marcaste ninguna salida', 'err'); return; }
+    const btn = document.getElementById('btn-guardar');
+    btn.disabled = true;
+    try {
+      const r = await fetch('/api/lista/guardar', {
+        method: 'POST', headers: headers({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify({ archivo: lectura.archivo, salidas })
+      });
+      const d = await r.json();
+      if (!d.ok) throw new Error(d.error);
+      msgCarga('Guardado: ' + d.clientes + ' clientes en ' + salidas.length + ' salidas.', 'ok');
+      document.getElementById('preview').innerHTML = '';
+      document.getElementById('fecha').value = salidas.map(s => s.fecha).sort().pop();
+      cargarCierre(); cargarPendientes();
+    } catch (e) {
+      msgCarga('No se guardó: ' + e.message, 'err');
+      btn.disabled = false;
+    }
+  }
+
+  cargarCierre();
+  cargarPendientes();
+</script>
+{% endblock %}

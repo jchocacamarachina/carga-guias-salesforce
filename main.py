@@ -15,6 +15,8 @@ import requests
 from flask import Flask, render_template, request, jsonify, abort, send_from_directory
 from simple_salesforce import Salesforce, format_soql
 
+import lista_dia
+
 
 # ===============================
 # Flask App
@@ -877,6 +879,27 @@ def init_db():
             UNIQUE (job_id, op)
         )
     """)
+        # Lista del día: lo programado, leído de la hoja "Resumen por transporte" del
+        # Sheet del contenedor. Una fila por cliente de cada salida.
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS programados (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            fecha      TEXT NOT NULL,
+            salida     TEXT NOT NULL,
+            conductor  TEXT DEFAULT '',
+            placa      TEXT DEFAULT '',
+            contenedor TEXT DEFAULT '',
+            cliente    TEXT NOT NULL,
+            sector     TEXT DEFAULT '',
+            direccion  TEXT DEFAULT '',
+            bultos     REAL,
+            m3         REAL,
+            kg         REAL,
+            archivo    TEXT DEFAULT '',
+            cargado_en TEXT NOT NULL
+        )
+    """)
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_programados_fecha ON programados(fecha)")
 
 
 def create_upload_job(job_id: str, order_numbers: list[str], photo_count: int) -> bool:
@@ -1534,6 +1557,177 @@ def admin_status():
         "active_jobs": active_jobs,
         "total_jobs_session": total_jobs,
     })
+
+
+# ===============================
+# Routes — Lista del día
+# ===============================
+def _puede_cargar_lista() -> bool:
+    """Cargar la lista pide la clave de admin si está configurada en el servidor."""
+    if not ADMIN_KEY:
+        return True
+    return _secret_ok(request.headers.get("X-Admin-Key") or request.args.get("key", ""), ADMIN_KEY)
+
+
+@app.route("/lista")
+@app.route("/lista/<clave>")
+def lista_view(clave=None):
+    puede = (not ADMIN_KEY) or _secret_ok(clave, ADMIN_KEY)
+    return render_template("lista.html", puede_cargar=puede,
+                           admin_key=(clave if ADMIN_KEY and puede else ""), hoy=hoy_ec())
+
+
+@app.route("/api/lista/leer", methods=["POST"])
+def api_lista_leer():
+    """Lee el Excel subido y devuelve las salidas para revisar. No guarda nada."""
+    if not _puede_cargar_lista():
+        abort(403)
+    f = request.files.get("archivo")
+    if not f:
+        return jsonify({"ok": False, "error": "Falta el archivo"}), 400
+    try:
+        hoy = datetime.now(_ECUADOR).date()
+        res = lista_dia.leer_lista(f.stream, hoy)
+    except lista_dia.HojaNoEncontrada as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:
+        syslog("ERROR", "No se pudo leer la lista del día", {"archivo": f.filename, "error": str(e)})
+        return jsonify({"ok": False, "error": "No se pudo leer el archivo"}), 400
+    return jsonify({"ok": True, "archivo": f.filename, **res})
+
+
+@app.route("/api/lista/guardar", methods=["POST"])
+def api_lista_guardar():
+    """Guarda las salidas elegidas. Volver a cargar una salida la reemplaza."""
+    if not _puede_cargar_lista():
+        abort(403)
+    data = request.get_json(silent=True) or {}
+    salidas = data.get("salidas") if isinstance(data.get("salidas"), list) else []
+    archivo = str(data.get("archivo") or "")[:200]
+    ahora = ahora_ec_iso()
+    total = 0
+    try:
+        with db() as conn:
+            for s in salidas[:200]:
+                fecha = str(s.get("fecha") or "")
+                titulo = str(s.get("titulo") or "").strip()[:200]
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", fecha) or not titulo:
+                    continue
+                conn.execute("DELETE FROM programados WHERE fecha = ? AND salida = ?", (fecha, titulo))
+                for f in (s.get("filas") or [])[:300]:
+                    cliente = str(f.get("cliente") or "").strip()[:200]
+                    if not cliente:
+                        continue
+                    conn.execute(
+                        "INSERT INTO programados (fecha, salida, conductor, placa, contenedor, cliente, sector, "
+                        "direccion, bultos, m3, kg, archivo, cargado_en) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                        (fecha, titulo, str(s.get("conductor") or "")[:80], str(s.get("placa") or "")[:20],
+                         str(f.get("contenedor") or "")[:20], cliente, str(f.get("sector") or "")[:80],
+                         str(f.get("direccion") or "")[:300], lista_dia._num(f.get("bultos")),
+                         lista_dia._num(f.get("m3")), lista_dia._num(f.get("kg")), archivo, ahora),
+                    )
+                    total += 1
+    except Exception as e:
+        syslog("ERROR", "No se pudo guardar la lista del día", {"error": str(e)})
+        return jsonify({"ok": False, "error": "No se pudo guardar"}), 503
+    syslog("INFO", "Lista del día cargada", {"archivo": archivo, "clientes": total})
+    return jsonify({"ok": True, "clientes": total})
+
+
+def _registros_desde(conn, fecha: str):
+    """Entregas y no entregas registradas por los conductores desde `fecha`."""
+    ent = [dict(r) for r in conn.execute(
+        "SELECT date_key, time_ec, op, client, conductor, photo_count FROM deliveries WHERE date_key >= ? "
+        "ORDER BY date_key, id", (fecha,))]
+    ne = [dict(r) for r in conn.execute(
+        "SELECT date_key, time_ec, op, client, motivo, conductor FROM no_entregados WHERE date_key >= ? "
+        "ORDER BY date_key, id", (fecha,))]
+    return ent, ne
+
+
+def _estado_cliente(cliente: str, fecha: str, ent: list, ne: list) -> dict:
+    del_dia = [e for e in ent if e["date_key"] == fecha and lista_dia.mismo_cliente(cliente, e["client"])]
+    if del_dia:
+        return {"estado": "entregado", "hora": del_dia[0]["time_ec"], "por": del_dia[0]["conductor"] or "",
+                "ops": sorted({e["op"] for e in del_dia}), "fotos": sum(e["photo_count"] or 0 for e in del_dia)}
+    no = [n for n in ne if n["date_key"] == fecha and lista_dia.mismo_cliente(cliente, n["client"])]
+    if no:
+        return {"estado": "no_entregado", "hora": no[-1]["time_ec"], "por": no[-1]["conductor"] or "",
+                "motivo": no[-1]["motivo"]}
+    despues = [e for e in ent if e["date_key"] > fecha and lista_dia.mismo_cliente(cliente, e["client"])]
+    if despues:
+        return {"estado": "entregado_despues", "fecha": despues[0]["date_key"], "hora": despues[0]["time_ec"],
+                "por": despues[0]["conductor"] or ""}
+    return {"estado": "sin_registro"}
+
+
+@app.route("/api/lista/cierre")
+def api_lista_cierre():
+    """Programado contra registrado para un día: entregado, no entregado o sin registro."""
+    fecha = request.args.get("fecha") or hoy_ec()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", fecha):
+        return jsonify({"ok": False, "error": "Fecha inválida"}), 400
+    try:
+        with db() as conn:
+            prog = [dict(r) for r in conn.execute(
+                "SELECT salida, conductor, placa, contenedor, cliente, sector, bultos, m3, kg FROM programados "
+                "WHERE fecha = ? ORDER BY id", (fecha,))]
+            ent, ne = _registros_desde(conn, fecha)
+    except Exception as e:
+        syslog("ERROR", "Error armando el cierre del día", {"error": str(e)})
+        return jsonify({"ok": False, "error": "No se pudo leer"}), 503
+
+    salidas = {}
+    for p in prog:
+        s = salidas.setdefault(p["salida"], {"salida": p["salida"], "conductor": p["conductor"],
+                                             "placa": p["placa"], "clientes": []})
+        s["clientes"].append({**{k: p[k] for k in ("contenedor", "cliente", "sector", "bultos", "m3", "kg")},
+                              **_estado_cliente(p["cliente"], fecha, ent, ne)})
+
+    # Registrado ese día pero no estaba en la lista.
+    fuera = []
+    for e in [x for x in ent if x["date_key"] == fecha] + [x for x in ne if x["date_key"] == fecha]:
+        if not any(lista_dia.mismo_cliente(p["cliente"], e["client"]) for p in prog):
+            fuera.append({"cliente": e["client"], "op": e["op"], "hora": e["time_ec"], "por": e["conductor"] or "",
+                          "motivo": e.get("motivo")})
+
+    conteo = {"programados": 0, "entregado": 0, "no_entregado": 0, "sin_registro": 0}
+    for s in salidas.values():
+        for c in s["clientes"]:
+            conteo["programados"] += 1
+            clave = "entregado" if c["estado"] in ("entregado", "entregado_despues") else c["estado"]
+            conteo[clave] += 1
+    return jsonify({"ok": True, "fecha": fecha, "resumen": conteo,
+                    "salidas": list(salidas.values()), "fuera_de_lista": fuera})
+
+
+@app.route("/api/lista/pendientes")
+def api_lista_pendientes():
+    """Clientes programados en los últimos 30 días que todavía no tienen entrega."""
+    hoy = hoy_ec()
+    desde = (datetime.now(_ECUADOR) - timedelta(days=30)).strftime("%Y-%m-%d")
+    try:
+        with db() as conn:
+            prog = [dict(r) for r in conn.execute(
+                "SELECT fecha, salida, contenedor, cliente, sector FROM programados WHERE fecha >= ? AND fecha < ? "
+                "ORDER BY fecha DESC, id", (desde, hoy))]
+            ent, ne = _registros_desde(conn, desde)
+    except Exception as e:
+        syslog("ERROR", "Error leyendo pendientes", {"error": str(e)})
+        return jsonify({"ok": False, "error": "No se pudo leer"}), 503
+
+    vistos, out = [], []
+    for p in prog:  # del más reciente al más viejo: queda la última vez que se programó
+        if any(lista_dia.mismo_cliente(p["cliente"], v) for v in vistos):
+            continue
+        vistos.append(p["cliente"])
+        if any(e["date_key"] >= p["fecha"] and lista_dia.mismo_cliente(p["cliente"], e["client"]) for e in ent):
+            continue
+        motivo = next((n["motivo"] for n in reversed(ne)
+                       if n["date_key"] >= p["fecha"] and lista_dia.mismo_cliente(p["cliente"], n["client"])), None)
+        dias = (datetime.now(_ECUADOR).date() - datetime.strptime(p["fecha"], "%Y-%m-%d").date()).days
+        out.append({**p, "motivo": motivo, "dias": dias})
+    return jsonify({"ok": True, "pendientes": out})
 
 
 # ===============================
